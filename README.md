@@ -1,0 +1,129 @@
+# sesh-panel
+
+Ask several native CLI agents a question, read one answer, and inspect where the others differ. Keep talking in Pi while the other responses arrive. A terminal companion works with or without Pi.
+
+This is an early macOS and Linux terminal application. It uses Python 3.11+, Textual, local files, and the CLIs you configure. No daemon, shared credentials, or web service is required.
+
+## Install
+
+From the checkout, after installing and signing in to the CLIs you intend to use, run
+
+```sh
+uv tool install .
+mkdir -p ~/.config/sesh-panel
+```
+
+Create `~/.config/sesh-panel/config.toml`. Choose the recipients before sending private text. With no configuration the participants are Pi, Claude Code, Codex and Antigravity, and automatic review is off.
+
+```toml
+members = ["pi", "claude", "codex", "agy"]
+research = true
+reviewer = "pi"
+observer = true
+
+[pi]
+# Optional provider, model, effort, web_extension and before_turn
+
+[claude]
+effort = "high"
+
+[codex]
+effort = "high"
+```
+
+Participant names are `pi`, `claude`, `codex`, and `agy` (Antigravity CLI).
+Each section accepts an optional `executable`, `model`, reasoning `effort` and
+`timeout` in seconds. By default sesh-panel waits indefinitely for answers
+and reviews. Each CLI may enforce its own limits. Set a provider's
+`timeout` to a positive number of seconds to limit each invocation.
+An optional `before_turn = ["/path/to/program", "argument"]` runs a trusted
+local program before each invocation, including reviews, with a 60-second timeout.
+The application passes arguments directly without a shell. The command can
+prepare a local service. Its failure affects only that participant.
+
+Set top-level `research = true` to allow web lookups by default. It is off if omitted. The terminal toggles this with `/research`, and `ask` accepts `--research` or `--no-research`. Search services can receive queries derived from your questions. Research availability depends on the CLI and its permissions. Review calls request no tools.
+
+Pi and Claude Code can each specify a trusted Markdown file using `context_file = "~/.config/example/preferences.md"` inside that provider's section. This appends instructions to that participant's system prompt on each managed turn, including resumed turns. Only the path enters the arguments. The provider receives the contents and may retain them or quote them in an answer. The reviewer can see those answers. Native Pi keeps its existing context. Temporary reviews skip these files. Missing or empty configured files fail that participant.
+
+## Start in Pi
+
+Link the extension from this checkout once, then start a new Pi session or use `/reload`.
+
+```sh
+mkdir -p ~/.pi/agent/extensions
+ln -s "$PWD/extensions/panel.ts" ~/.pi/agent/extensions/panel.ts
+```
+
+Run `pi --panel` and type your first question in Pi. The flag opts in to sending each ordinary text question immediately. Use `pi --panel claude,codex` to choose peers for this session. The optional value after the flag is a recipient list. Type the question inside Pi. When the configured Pi provider and model both match, the native turn also runs the optional preparation hook while peers start.
+
+In an ordinary Pi session use `/panel on` before asking, or type `/panel` after an answer for a one-time comparison. The question, plus any explicitly shared passages, goes to the other participants. Pi's answer stays out of their prompts. Each participant retains its own history and may use its own native instructions. They are independent conversations, not statistically independent sources.
+
+| Pi command | Effect |
+|---|---|
+| `/panel` | Consult the other configured members on the last completed text exchange |
+| `/panel research` | Request a one-time web consultation on the last completed turn |
+| `/panel web on`, `/panel web off` | Set web access for subsequent consultations without changing native Pi tools |
+| `/panel gemini` | Ask Antigravity about that turn, including after the first comparison |
+| `/panel on` | Start peers on each new text question until disabled |
+| `/panel observe` | Send subsequent exchanges only to the reviewer for an optional heads-up |
+| `/panel off` | Stop automatic consultation and observation. In-flight requests can finish |
+| `/panel read` | Read from the top. Use `/panel read codex` to jump directly to a participant |
+| `/panel share` | Select an answer, trim it to an exact excerpt and confirm future sharing |
+| `/panel context` | Insert promoted excerpts into the Pi editor for your own next message |
+| `/panel known` | Tell the reviewer to skip this topic within the conversation |
+| `/panel dismiss` | Clear the inline display |
+| `/panel open` | Show the command to open the companion in another terminal |
+
+In the terminal reader, Tab or left/right switches answers. Scroll with the trackpad, mouse wheel or arrow keys. In regular Pi mode, the reader temporarily enables terminal mouse reporting. Hold Shift or your terminal’s selection modifier to select text. Space and b move a page, g and G jump to either end, and the bracket keys switch rounds. Press q or Escape to return. Remote clients without custom terminal components use the standard selection dialog.
+
+Ordinary Pi launches start with automatic consultation off. Changing sessions or reloading resets it. Review waits for completion. Aborting native Pi does not recall a dispatched question. Only use them for conversations you intend to share with the listed providers. Image-bearing Pi messages are skipped. Automatic consultation skips commands and changed prompts. Pasted text can contain private data. Manual consultation can include expanded text. A skipped native turn is not replayed later. Restate necessary context or promote the relevant passage.
+
+## Start in a terminal
+
+```sh
+sesh-panel
+sesh-panel ask 'What is the difference between precision and recall?' --to pi claude
+sesh-panel list
+sesh-panel open PANEL_ID
+sesh-panel show PANEL_ID
+```
+
+Use plain text to converse with the focused participant. Type `@all question` to compare responses or `@codex @agy question` for specific participants. An explicitly named participant joins the panel. Use `/on` to broadcast subsequent messages and `/off` to return to one. In a native companion, the original CLI remains under your control. Broadcast targets its peers only. Continue talking to the original participant in its own terminal.
+
+| Companion control | Effect |
+|---|---|
+| `/focus claude` | Read one answer and direct follow-ups there |
+| `/compare` or Ctrl+P | Show responses side by side, stacking them on narrower screens |
+| `/summary`, `/synthesize` | Read the comparison or request an integrated answer |
+| `/prev`, `/next` or Ctrl+Left, Ctrl+Right | Move through past rounds. Follow-ups always append to current histories |
+| `/research`, `/observer` | Toggle web requests or observer checks |
+| `/share pi exact words`, `/anon pi exact words` | Promote text with or without a provider label |
+| `/context`, `/remove 1` | Inspect shared material or withdraw it from future prompts |
+| `/blind`, `/rate A was sufficient` | Shuffle presentation and save a local assessment with its answer order |
+| `/known`, `/dismiss` | Mark a topic known or hide the current note |
+| `/help`, Ctrl+Q | Help and exit |
+
+An omitted passage promotes the full answer. Removing a passage does not erase already shared text. Anonymous excerpts still have local provenance. Blind mode hides labels only. Style and citations can reveal identities.
+
+## Existing sessions and history
+
+With the companion changes to `sesh`, use `sesh-panel attach SESSION_ID` to preview and consult on the last exchange of a local native session. Wait for the original turn to finish. This is a one-time snapshot. Use `sesh-panel resume PANEL_ID PROVIDER` to return to a native CLI on the source machine. Avoid opening another writer against a live native session.
+
+A panel saves its rounds in `~/.local/share/sesh-panel/conversations/` and writes version 1 membership files to `groups/`. Set `SESH_PANEL_HOME` or `SESH_PANEL_CONFIG` to change paths. The optional top-level `group_mirror` copies only provider IDs and group membership to a directory of your choice. A compatible sesh uses these files for display. On the local machine, press `d` on a grouped row to review and delete the listed sessions and panel. Press `P` for the local panel, `g` for individual sessions. Use `sesh sessions --ungrouped` for raw history. Native token statistics stay separate.
+
+## Privacy and limits
+
+- Review sends the current question and successful answers to the configured reviewer, including the native answer. The reviewer may also receive bounded excerpts from the previous two rounds it reviewed and topics marked known. Set `reviewer = ""` to turn review off. Pi, Claude and Codex offer temporary reviewer calls. A temporary call can still count against provider limits and retention policies.
+- CLI authentication is reused. The child environment omits API key variables. Native settings, credentials and overage options still apply. Check provider billing settings. Questions pass through process arguments and are visible to local process inspectors. State contains original text. Keep it private.
+- This is for discussion and research. Provider working directories are separate. They are not security boundaries. Native agents may have access to files, extensions, tools and network services. The tool restrictions differ across CLIs. Antigravity plan mode is advisory. Do not use this as a parallel coding sandbox.
+- Pi research needs a trusted `web_extension` registering `web_search` and `web_fetch`. Attachments and rich artifacts stay native. Panel output appears when a participant completes. The app does not stream partial reasoning or require waiting for all peers to read a finished answer.
+- There is no hosted account, automatic fallback to another model, or automatic retry of failed responses. A provider can perform its own retries. Recheck the original terminal before repeating a failed request. Long prompts and large comparisons can exceed OS argument limits.
+
+## Development
+
+```sh
+uv sync --frozen
+uv run --frozen python -m unittest discover -s tests
+```
+
+The tests use synthetic events and temporary state. They need no model credentials.
