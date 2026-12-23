@@ -127,3 +127,7 @@ uv run --frozen python -m unittest discover -s tests
 ```
 
 The tests use synthetic events and temporary state. They need no model credentials.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

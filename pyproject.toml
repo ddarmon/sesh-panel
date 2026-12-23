@@ -3,6 +3,8 @@ name = "sesh-panel"
 version = "0.1.0"
 description = "Compare independent CLI conversations without leaving your main session"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["textual>=7.5,<8"]
 
 [project.scripts]
