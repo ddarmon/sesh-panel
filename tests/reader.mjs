@@ -2,8 +2,15 @@
 import assert from "node:assert/strict";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { readPanel, tracksTurn } from "../extensions/panel.ts";
+import { parseCommand, readPanel, tracksTurn } from "../extensions/panel.ts";
 initTheme("dark", false);
+assert.deepEqual(parseCommand(""),{op:""});
+assert.deepEqual(parseCommand("read codex"),{op:"read"});
+assert.deepEqual(parseCommand("web on"),{op:"web on"});
+assert.deepEqual(parseCommand("--effort max"),{op:"",effort:"max"});
+assert.deepEqual(parseCommand("on --effort=xhigh"),{op:"on",effort:"xhigh"});
+assert.throws(()=>parseCommand("on --effort"),/Use --effort/);
+assert.throws(()=>parseCommand("observe --effort max"),/works with/);
 const lines = Array.from({length:60}, (_,i)=>"Paragraph " + i).join("\n\n");
 const turn = {question:"Sample",answers:{pi:{text:"Native"},claude:{text:lines},codex:{text:"**Astra**"}}};
 let reader, closed = false;

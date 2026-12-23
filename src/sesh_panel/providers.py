@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -28,11 +29,20 @@ def environment():
     return {k: os.environ[k] for k in allowed if k in os.environ}
 
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
 def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
     exe = os.path.expanduser(opts.get("executable", name))
     model = ["--model", opts["model"]] if opts.get("model") else []
-    level = opts.get("effort")
-    effort = ["--effort", level] if level else []
+    level = opts.get("effort", "medium")
+    if level not in EFFORTS:
+        raise ValueError("effort must be one of " + ", ".join(EFFORTS))
+    if name == "agy":
+        # Antigravity rejects --effort beside a model ID with a level suffix.
+        model = [re.sub(r"-(low|medium|high|xhigh)$", "", x) for x in model]
+        level = "xhigh" if level == "max" else level
+    effort = ["--effort", level]
     extra = []
     if not ephemeral and opts.get("context_file"):
         file = Path(opts["context_file"]).expanduser().resolve(strict=True)
@@ -60,8 +70,7 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
         ]
         if opts.get("provider"):
             args.extend(["--provider", opts["provider"]])
-        if level:
-            args.extend(["--thinking", level])
+        args.extend(["--thinking", level])
         if research and opts.get("web_extension"):
             args.extend(
                 [
@@ -89,8 +98,6 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
             "--output-format",
             "stream-json",
             "--verbose",
-            "--max-turns",
-            "10",
             "--permission-mode",
             "dontAsk",
             "--tools",
@@ -118,8 +125,7 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
             "-c",
             'web_search="live"' if research else 'web_search="disabled"',
         ]
-        if level:
-            args.extend(["-c", "model_reasoning_effort=" + json.dumps(level)])
+        args.extend(["-c", "model_reasoning_effort=" + json.dumps(level)])
         if sid:
             return args + ["resume", sid]
         return args + ["--no-subagents"] + (["--ephemeral"] if ephemeral else [])

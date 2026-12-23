@@ -23,17 +23,15 @@ observer = true
 
 [pi]
 # Optional provider, model, effort, web_extension and before_turn
-
-[claude]
-effort = "high"
-
-[codex]
-effort = "high"
 ```
 
 Participant names are `pi`, `claude`, `codex`, and `agy` (Antigravity CLI).
 Each section accepts an optional `executable`, `model`, reasoning `effort` and
-`timeout` in seconds. By default sesh-panel waits indefinitely for answers
+`timeout` in seconds. Effort is `low`, `medium`, `high`, `xhigh`
+or `max`, and defaults to `medium` for every participant and the reviewer.
+Antigravity stops at `xhigh`, so `max` means `xhigh` there. Raise it for one
+question or a stretch of a conversation with `--effort` in Pi (below).
+By default sesh-panel waits indefinitely for answers
 and reviews. Each CLI may enforce its own limits. Set a provider's
 `timeout` to a positive number of seconds to limit each invocation.
 An optional `before_turn = ["/path/to/program", "argument"]` runs a trusted
@@ -65,6 +63,8 @@ In an ordinary Pi session use `/panel on` before asking, or type `/panel` after 
 | `/panel web on`, `/panel web off` | Set web access for subsequent consultations without changing native Pi tools |
 | `/panel gemini` | Ask Antigravity about that turn, including after the first comparison |
 | `/panel on` | Start peers on each new text question until disabled |
+| `/panel --effort max` | Use a different effort for this one consultation. Also works with `research` and `gemini` |
+| `/panel on --effort max` | Use that effort for every peer until `/panel off` or a plain `/panel on`. Native Pi and the reviewer keep their own settings |
 | `/panel observe` | Send subsequent exchanges only to the reviewer for an optional heads-up |
 | `/panel off` | Stop automatic consultation and observation. In-flight requests can finish |
 | `/panel read` | Read from the top. Use `/panel read codex` to jump directly to a participant |

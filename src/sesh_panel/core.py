@@ -12,7 +12,7 @@ import time
 import tomllib
 import uuid
 
-from .providers import call, PROVIDERS
+from .providers import call, EFFORTS, PROVIDERS
 
 
 def root():
@@ -232,12 +232,16 @@ def submit(
     research=False,
     observe=False,
     solo=False,
+    effort=None,
 ):
     cfg = config()
     if not question.strip():
         raise ValueError("Empty prompt")
     if len(question.encode()) > 90000:
         raise ValueError("Question too long")
+    if effort is not None and effort not in EFFORTS:
+        raise ValueError("effort must be one of " + ", ".join(EFFORTS))
+    override = {"effort": effort} if effort else {}
     rid = uuid.uuid4().hex
     with edit(key) as state:
         native = state["native"]
@@ -320,7 +324,7 @@ def submit(
                 find(state, rid)["answers"][name] = {"status": "working"}
             reply = call(
                 name,
-                cfg.get(name, {}),
+                {**cfg.get(name, {}), **override},
                 prompt,
                 root() / "work" / key / name,
                 sid=sid,

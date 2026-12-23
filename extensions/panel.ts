@@ -36,6 +36,21 @@ function preview(value: string, length: number) {
 const text = (m: any) => typeof m.content === "string" ? m.content :
   m.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
 
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+export function parseCommand(args: string) {
+  const words = args.trim().split(/\s+/).filter(Boolean);
+  const at = words.findIndex(w => w === "--effort" || w.startsWith("--effort="));
+  if (at < 0) return {op: words[0] === "read" ? "read" : words.join(" ")};
+  const inline = words[at].startsWith("--effort=");
+  const effort = inline ? words[at].slice(9) : words[at+1];
+  if (!EFFORTS.includes(effort)) throw new Error("Use --effort " + EFFORTS.join("|"));
+  words.splice(at, inline ? 1 : 2);
+  const op = words.join(" ");
+  if (!["","on","research","gemini"].includes(op))
+    throw new Error("--effort works with /panel, /panel on, /panel research and /panel gemini");
+  return {op, effort};
+}
+
 export function tracksTurn(row: any, initial: string, live?: Live) {
   return !!row?.running && (row.source_id === initial || row.source_id === live?.source);
 }
@@ -166,6 +181,7 @@ export async function readPanel(ctx: ExtensionContext, initial: any, start: stri
 export default function panel(pi: ExtensionAPI) {
   let enabled = false, observer = false, active = true, waiting = 0;
   let web: boolean | undefined;
+  let effort: string | undefined;
   let peers: string[] = [];
   let pending: Live | undefined;
   let typed: string | undefined;
@@ -176,7 +192,7 @@ export default function panel(pi: ExtensionAPI) {
   const id = (ctx: ExtensionContext) => ctx.sessionManager.getSessionId();
   function render(ctx: ExtensionContext) {
     if (!active || !ctx.hasUI) return;
-    const flags = [enabled && (web ? "panel web · " : "panel discussion · ") + peers.join(", "), observer && "observer on", waiting && waiting + " pending"].filter(Boolean);
+    const flags = [enabled && (web ? "panel web · " : "panel discussion · ") + peers.join(", ") + (effort ? " · " + effort + " effort" : ""), observer && "observer on", waiting && waiting + " pending"].filter(Boolean);
     ctx.ui.setStatus("sesh-panel", flags.join(" · ") || undefined);
     ctx.ui.setWidget("sesh-panel", widget.length ? widget : undefined);
   }
@@ -192,7 +208,7 @@ export default function panel(pi: ExtensionAPI) {
       throw new Error("Attachment detected. Panel skipped this turn.");
     return {question: text(user.message), answer: text(last.message), source_id: user.id};
   }
-  async function run(ctx: ExtensionContext, research: boolean, solo: boolean, targets?: string[], live?: Live) {
+  async function run(ctx: ExtensionContext, research: boolean, solo: boolean, targets?: string[], live?: Live, level?: string) {
     const data = live ? {question: live.question, source_id: live.source} : exchange(ctx);
     const session = id(ctx);
     const request = ++generation;
@@ -214,7 +230,7 @@ export default function panel(pi: ExtensionAPI) {
     render(ctx);
     try {
       const {turn} = await invoke(live ? ["native", "--live"] : ["native"], JSON.stringify({
-        provider: "pi", session, ...data, research, solo, peers: targets
+        provider: "pi", session, ...data, research, solo, peers: targets, effort: level
       }), live);
       if (!active || request !== generation || id(ctx) !== session) return;
       const status = Object.entries(turn.answers).filter(([p]) => p !== "pi")
@@ -242,7 +258,7 @@ export default function panel(pi: ExtensionAPI) {
     ctx.ui.notify("Panel on · " + peers.join(", ") + (reviewer ? " · review by " + reviewer : "") + " · /panel off", "info");
   }
   pi.on("session_start", async (event, ctx) => {
-    active = true; enabled = observer = false; widget = []; typed = undefined; web = undefined;
+    active = true; enabled = observer = false; widget = []; typed = undefined; web = effort = undefined;
     render(ctx);
     if (!ctx.hasUI || event.reason !== "startup" || !pi.getFlag("panel")) return;
     try {
@@ -272,7 +288,7 @@ export default function panel(pi: ExtensionAPI) {
       warn(ctx, "Panel skipped a command, attachment or expanded prompt."); return;
     }
     pending = {question, source: randomUUID()};
-    void run(ctx, !!web, false, peers, pending).catch(e => warn(ctx,e));
+    void run(ctx, !!web, false, peers, pending, effort).catch(e => warn(ctx,e));
     if (ctx.model) {
       try { await invoke(["prepare", ctx.model.provider, ctx.model.id]); }
       catch (e) { warn(ctx,e); }
@@ -296,10 +312,10 @@ export default function panel(pi: ExtensionAPI) {
       void run(ctx, false, true).catch(e => warn(ctx,e));
   });
   pi.registerCommand("panel", {
-    description: "Compare last turn · on/off · web on/off · research · read · share · context · observe · dismiss · open",
+    description: "Compare last turn · on/off · web on/off · research · read · share · context · observe · dismiss · open · --effort LEVEL",
     handler: async (args, ctx) => {
-      const op = args.trim().startsWith("read ") ? "read" : args.trim();
       try {
+        const {op, effort: level} = parseCommand(args);
         if (op === "web on" || op === "web off") {
           web = op === "web on"; render(ctx);
           ctx.ui.notify(web ? "Peer web research enabled" : "Peer web research disabled", "info");
@@ -350,18 +366,18 @@ export default function panel(pi: ExtensionAPI) {
         const peers = op === "gemini" ? ["agy"] : settings.members.filter((p:string) => p !== "pi");
         if (op === "observe" && !settings.reviewer) throw new Error("Set a reviewer first");
         if (!["","on","observe","research","gemini"].includes(op))
-          throw new Error("Use /panel [on|off|web on|web off|research|gemini|observe|read|share|context|open|known|dismiss]");
+          throw new Error("Use /panel [on|off|web on|web off|research|gemini|observe|read|share|context|open|known|dismiss] [--effort LEVEL]");
         const solo = op === "observe";
         const scope = op === "on" || solo ? "Every subsequent text turn until /panel off" : "Last completed text turn";
         const destinations = solo ? "" : "Question and promoted excerpts to " + peers.join(", ") + ". ";
         const review = settings.reviewer ? "Question and answers to " + settings.reviewer + " for review." : "Reviewer off.";
-        if (!await ctx.ui.confirm(scope, destinations + (solo ? "" : research ? "Web research enabled. " : "Discussion only. ") + review)) return;
+        if (!await ctx.ui.confirm(scope, destinations + (solo ? "" : research ? "Web research enabled. " : "Discussion only. ") + (level ? "Effort " + level + ". " : "") + review)) return;
         if (op === "on" || solo) {
           if (solo) { enabled = false; observer = true; render(ctx); }
-          else activate(ctx, peers, settings.reviewer);
+          else { effort = level; activate(ctx, peers, settings.reviewer); }
           return;
         }
-        void run(ctx, research, false, peers).catch(e => warn(ctx,e));
+        void run(ctx, research, false, peers, undefined, level).catch(e => warn(ctx,e));
       } catch (e) { warn(ctx,e); }
     }
   });

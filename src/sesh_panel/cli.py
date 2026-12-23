@@ -25,6 +25,7 @@ def native(payload, cfg, finish_native=None):
         source_id=payload["source_id"],
         research=payload.get("research", cfg.get("research", False)),
         solo=solo,
+        effort=payload.get("effort"),
         observe=solo or cfg.get("observer", False),
     )
     return {"key": key, "turn": turn}

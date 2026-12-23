@@ -29,6 +29,29 @@ class Cases(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
+    def test_effort(self):
+        for name, flag in (("pi", "--thinking"), ("claude", "--effort")):
+            argv = providers.arguments(name, {})
+            self.assertEqual(argv[argv.index(flag) + 1], "medium")
+            self.assertNotIn("--max-turns", argv)
+        self.assertIn(
+            'model_reasoning_effort="medium"', providers.arguments("codex", {})
+        )
+        argv = providers.arguments("agy", {"model": "gemini-x-high", "effort": "max"})
+        self.assertEqual(argv[1:5], ["--model", "gemini-x", "--effort", "xhigh"])
+        with self.assertRaises(ValueError):
+            providers.arguments("claude", {"effort": "extreme"})
+        msg = dict(
+            provider="pi", session="abc", question="Q", answer="A", source_id="entry"
+        )
+        with patch.object(core, "call", side_effect=fake) as calls:
+            with self.assertRaises(ValueError):
+                native(dict(msg, effort="extreme"), core.config())
+            native(dict(msg, effort="max"), core.config())
+            levels = [c.args[1].get("effort") for c in calls.call_args_list]
+            # Three peers take the override. Both reviewer calls keep the config.
+            self.assertEqual(levels, ["max"] * 3 + [None] * 2)
+
     def test_native(self):
         msg = dict(
             provider="pi", session="abc", question="Q", answer="A", source_id="entry"
