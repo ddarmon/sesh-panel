@@ -41,7 +41,7 @@ prepare a local service. Its failure affects only that participant.
 
 Set top-level `research = true` to allow web lookups by default. It is off if omitted. The terminal toggles this with `/research`, and `ask` accepts `--research` or `--no-research`. Search services can receive queries derived from your questions. Research availability depends on the CLI and its permissions. Review calls request no tools.
 
-Pi and Claude Code can each specify a trusted Markdown file using `context_file = "~/.config/example/preferences.md"` inside that provider's section. This appends instructions to that participant's system prompt on each managed turn, including resumed turns. Only the path enters the arguments. The provider receives the contents and may retain them or quote them in an answer. The reviewer can see those answers. Native Pi keeps its existing context. Temporary reviews skip these files. Missing or empty configured files fail that participant.
+Pi, Claude Code and Antigravity can each specify a trusted Markdown file using `context_file = "~/.config/example/preferences.md"` inside that provider's section. This appends instructions to that participant's system prompt on each managed turn, including resumed turns. For Antigravity, which has no system prompt option, the contents precede its first question instead and appear in its process arguments. For the others only the path enters the arguments. The provider receives the contents and may retain them or quote them in an answer. The reviewer can see those answers. Native Pi keeps its existing context. Temporary reviews skip these files. Missing or empty configured files fail that participant.
 
 ## Shared prompt and sandboxed code
 

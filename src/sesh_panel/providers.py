@@ -56,9 +56,10 @@ def arguments(
             "pi": "--append-system-prompt",
             "claude": "--append-system-prompt-file",
         }.get(name)
-        if not flag:
-            raise ValueError("context_file requires Pi or Claude Code")
-        extra = [flag, str(file)]
+        if flag:
+            extra = [flag, str(file)]
+        elif name != "agy":  # call() puts it before Antigravity's first question.
+            raise ValueError("context_file requires Pi, Claude Code or Antigravity")
     if style and name in ("pi", "claude"):
         flag = "--system-prompt" if name == "pi" else "--system-prompt-file"
         extra = [flag, str(style), *extra]
@@ -310,9 +311,12 @@ def call(
         question = (
             "Question: " if question.lstrip().startswith("-") else ""
         ) + question
-        if style and name == "agy" and not sid:
+        if name == "agy" and not sid:
             # Antigravity has no system prompt option.
-            question = Path(style).read_text() + "\n\n---\n\n" + question
+            for file in (opts.get("context_file"), style):
+                if file:
+                    text = Path(file).expanduser().read_text()
+                    question = text + "\n\n---\n\n" + question
         argv = argv + [question + "\n\n" + prompt]
         extra = ()
         if boxed:

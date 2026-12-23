@@ -56,6 +56,26 @@ class Setup(unittest.TestCase):
         codex = providers.arguments("codex", {}, style=s, code=True)
         self.assertIn('model_instructions_file="/s.md"', codex)
 
+    def test_agy_instructions_only_once(self):
+        context, style = core.root().parent / "c.md", core.root().parent / "s.md"
+        context.write_text("Preferences.")
+        style.write_text("Style.")
+        done = '{"type":"result","result":{"conversation_id":"b","status":"SUCCESS","response":"OK"}}'
+        with patch.object(providers, "execute", return_value=(0, done, "")) as run:
+            for sid in (None, "b"):
+                opts = {"context_file": str(context)}
+                reply = providers.call(
+                    "agy", opts, "Question", core.root(), sid, style=style
+                )
+                self.assertEqual(reply.error, "")
+        first, second = (c.args[0][-1] for c in run.call_args_list)
+        self.assertTrue(
+            first.startswith("Style.\n\n---\n\nPreferences.\n\n---\n\nQuestion")
+        )
+        self.assertTrue(second.startswith("Question"))
+        with self.assertRaises(ValueError):
+            providers.arguments("codex", {"context_file": str(context)})
+
     def test_code_never_runs_unsandboxed(self):
         with (
             patch.object(sandbox, "wrap", side_effect=RuntimeError("no sandbox")),
