@@ -31,9 +31,17 @@ def config():
     cfg.setdefault("reviewer", "")
     cfg.setdefault("research", False)
     cfg.setdefault("sandbox", False)
-    for field in ("research", "sandbox"):
+    cfg.setdefault("anki", False)
+    cfg.setdefault("readable", [])
+    for field in ("research", "sandbox", "anki"):
         if not isinstance(cfg[field], bool):
             raise ValueError(field + " must be true or false")
+    if not isinstance(cfg["readable"], list) or not all(
+        isinstance(x, str) and x.strip() for x in cfg["readable"]
+    ):
+        raise ValueError("readable must be a list of paths")
+    if (cfg["readable"] or cfg["anki"]) and not cfg["sandbox"]:
+        raise ValueError("readable and anki need sandbox = true")
     if (
         not cfg["members"]
         or set(cfg["members"]) - set(PROVIDERS)
@@ -119,6 +127,9 @@ def new(members, native=None, key=None, files=None):
             # Settled at creation, so an existing panel never changes prompts.
             cfg = config()
             style = style_text(cfg)
+            readable = [
+                str(Path(x).expanduser().resolve(strict=True)) for x in cfg["readable"]
+            ]
             work = root() / "work" / key
             if style or files:
                 work.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -142,7 +153,11 @@ def new(members, native=None, key=None, files=None):
                     shared=[],
                     rounds=[],
                     setup=dict(
-                        style=bool(style), sandbox=cfg["sandbox"], files=bool(files)
+                        style=bool(style),
+                        sandbox=cfg["sandbox"],
+                        files=bool(files),
+                        readable=readable,
+                        anki=cfg["anki"],
                     ),
                 ),
             )
@@ -361,6 +376,10 @@ def submit(
                 options["style"] = work / "style.md"
             if setup.get("sandbox"):
                 options["boxed"] = root()
+            if setup.get("readable"):
+                options["background"] = setup["readable"]
+            if setup.get("anki"):
+                options["anki"] = True
             if setup.get("files"):
                 (work / name).mkdir(mode=0o700, parents=True, exist_ok=True)
                 sandbox.clone(work / "files", work / name / "files")

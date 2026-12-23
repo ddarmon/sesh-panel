@@ -56,11 +56,22 @@ sandbox = true
 
 `sesh-panel ask 'question' --files DIR` copies a folder once, then gives each participant its own `files` copy. Everything in the folder is copied, including `.git` and any secrets in it.
 
+Two optional settings give sandboxed participants background about you.
+
+```toml
+readable = ["~/notes/about-me.md", "~/.claude/skills/anki-search"]
+anki = true
+```
+
+`readable` lists files and folders that every managed participant may read but not change. The prompt names them, and each participant decides whether to open them. A missing path stops new panels. `anki = true` lets participants search Anki through AnkiConnect while Anki is open. Each turn gets its own temporary local port, which passes on a short list of read actions and refuses the rest, so cards cannot be edited or deleted. Whatever a participant reads goes to its provider.
+
 | Access | Under the sandbox |
 |---|---|
 | Own folder, including `files` and `.tmp` | Read and write |
 | Other participants' folders, panel state, the rest of the home folder, shared temporary folders, `/Library/WebServer` | Cannot list or read. A known path still reveals whether it exists, its size and date |
 | Applications, Homebrew, uv's Python installs, system files | Read only |
+| `readable` paths | Read only |
+| Anki, with `anki = true` | Search only |
 | Own CLI's sign-in and session storage | Read and write |
 | Own CLI's settings, hooks and extensions | No changes |
 | Unix sockets (Rex, Docker, tmux, ssh-agent), services on this Mac, AppleScript, `launchctl`, `open` | Blocked |
@@ -75,7 +86,7 @@ Limits
 - This guards against accidents and cross-reading. It is not built to contain hostile code. Apple marks `sandbox-exec` as deprecated.
 - A CLI update can need a new path. The participant then fails with a permission error. Add the path in `src/sesh_panel/sandbox.py`.
 
-Both settings are fixed when a panel is created. Existing panels keep their behavior.
+These settings are fixed when a panel is created. Existing panels keep their behavior.
 
 ## Start in Pi
 

@@ -1,5 +1,6 @@
 """Independent native CLI turns. Never read the providers' token stores."""
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -9,7 +10,7 @@ import signal
 import subprocess
 import time
 
-from . import sandbox
+from . import anki as ankiconnect, sandbox
 
 PROVIDERS = ("pi", "claude", "codex", "agy")
 
@@ -275,8 +276,13 @@ def call(
     style=None,
     boxed=None,
     files=False,
+    background=(),
+    anki=False,
 ):
-    """`boxed` is sesh-panel's state folder. It turns on code and the sandbox."""
+    """`boxed` is sesh-panel's state folder. It turns on code and the sandbox.
+
+    `background` paths and `anki` are read-only additions to what the sandbox allows.
+    """
     start = time.monotonic()
     reply = Reply()
     try:
@@ -302,6 +308,13 @@ def call(
             if boxed
             else "Discussion only. No code execution, file access or changes. "
         )
+        if boxed and background:
+            prompt += (
+                "Exception: you may read these files and folders about the user or "
+                "their tools. Read the ones that bear on the question: "
+                + ", ".join(str(x) for x in background)
+                + ". "
+            )
         prompt += (
             "Use web search or fetch when helpful, especially for unfamiliar or current claims. Cite sources."
             + ("" if boxed else " No other tools.")
@@ -317,17 +330,25 @@ def call(
                 if file:
                     text = Path(file).expanduser().read_text()
                     question = text + "\n\n---\n\n" + question
-        argv = argv + [question + "\n\n" + prompt]
         extra = ()
-        if boxed:
-            readable = [style] if style else []
-            for field in ("context_file", "web_extension"):
-                if opts.get(field):
-                    readable.append(os.path.expanduser(opts[field]))
-            argv = sandbox.wrap(name, argv, cwd, boxed, readable)
-            temp = str(Path(cwd).resolve() / ".tmp")
-            extra = ({"TMPDIR": temp, "CLAUDE_CODE_TMPDIR": temp},)
-        code, out, err = execute(argv, cwd, opts.get("timeout"), *extra)
+        with ankiconnect.gate() if boxed and anki else nullcontext() as port:
+            if port:
+                prompt += (
+                    " The user's Anki cards are readable for this turn through "
+                    f"AnkiConnect at http://127.0.0.1:{port} (not the usual port). "
+                    "Search them when what the user already knows matters. "
+                    "Actions that change cards are refused."
+                )
+            argv = argv + [question + "\n\n" + prompt]
+            if boxed:
+                readable = [*([style] if style else []), *background]
+                for field in ("context_file", "web_extension"):
+                    if opts.get(field):
+                        readable.append(os.path.expanduser(opts[field]))
+                argv = sandbox.wrap(name, argv, cwd, boxed, readable, port)
+                temp = str(Path(cwd).resolve() / ".tmp")
+                extra = ({"TMPDIR": temp, "CLAUDE_CODE_TMPDIR": temp},)
+            code, out, err = execute(argv, cwd, opts.get("timeout"), *extra)
         for line in out.splitlines():
             try:
                 record = json.loads(line)

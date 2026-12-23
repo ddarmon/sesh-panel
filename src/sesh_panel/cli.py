@@ -153,7 +153,15 @@ def run():
             json.dumps(
                 {
                     k: cfg.get(k)
-                    for k in ("members", "reviewer", "observer", "research", "sandbox")
+                    for k in (
+                        "members",
+                        "reviewer",
+                        "observer",
+                        "research",
+                        "sandbox",
+                        "readable",
+                        "anki",
+                    )
                 }
             )
         )
