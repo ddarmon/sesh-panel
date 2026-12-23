@@ -117,8 +117,18 @@ class Boundary(unittest.TestCase):
                 self.assertNotEqual(run("/bin/mv", "own", f"../{other}/moved"), 0)
                 self.assertNotEqual(run("/bin/ls", str(home)), 0)
                 self.assertNotEqual(run("/bin/launchctl", "list"), 0)
+                self.assertNotEqual(run("/bin/ls", ".."), 0)
+                self.assertNotEqual(run("/bin/ls", "../.."), 0)
+                self.assertEqual(run("/bin/pwd", "-P"), 0)
                 (work / name / "link").symlink_to(work / other / "own")
                 self.assertNotEqual(run("/bin/cat", "link"), 0)
+
+    def test_no_listing_above_the_folder(self):
+        """The real state folder is inside home, unlike the other tests."""
+        home = Path.home().resolve()
+        text = sandbox.profile("pi", home / "s/work/k/pi", home / "s")
+        self.assertNotIn("(literal " + sandbox.quote(home), text)
+        self.assertIn("/Library/WebServer", text)
 
     def test_broken_profile_stops(self):
         cwd = core.root() / "work/k/pi"

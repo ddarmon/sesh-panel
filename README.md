@@ -59,7 +59,8 @@ sandbox = true
 | Access | Under the sandbox |
 |---|---|
 | Own folder, including `files` and `.tmp` | Read and write |
-| Other participants' folders, panel state, the rest of the home folder, shared temporary folders | Blocked |
+| Other participants' folders, panel state, the rest of the home folder, shared temporary folders, `/Library/WebServer` | Cannot list or read. A known path still reveals whether it exists, its size and date |
+| Applications, Homebrew, uv's Python installs, system files | Read only |
 | Own CLI's sign-in and session storage | Read and write |
 | Own CLI's settings, hooks and extensions | No changes |
 | Unix sockets (Rex, Docker, tmux, ssh-agent), services on this Mac, AppleScript, `launchctl`, `open` | Blocked |

@@ -41,6 +41,8 @@ READ = {
         ".gemini/antigravity-cli",
     ],
 }
+# Interpreters that code may need, readable by every participant.
+SHARED = [".local/share/uv/python"]
 # Token refreshes must be saved, or a rotated token would sign the CLI out.
 WRITE = {
     "pi": [
@@ -121,7 +123,7 @@ def profile(name, cwd, state, readable=(), home=None):
     """Later rules win between equally specific operations. `state` is sesh-panel's own folder."""
     home = Path(home or Path.home()).resolve()
     cwd, state = Path(cwd).resolve(), Path(state).resolve()
-    read = [home / x for x in READ[name]]
+    read = [home / x for x in READ[name] + SHARED]
     write = [home / x for x in WRITE[name]]
     own = slug(name, cwd)
     if own:
@@ -141,7 +143,15 @@ def profile(name, cwd, state, readable=(), home=None):
         '(allow file-write* (subpath "/dev"))',
         # Other accounts, volumes, shared temporary files and this account's files.
         "(deny file-read-data "
-        + paths(["/Users", "/Volumes", "/private/tmp", "/private/var/folders"])
+        + paths(
+            [
+                "/Users",
+                "/Volumes",
+                "/private/tmp",
+                "/private/var/folders",
+                "/Library/WebServer",
+            ]
+        )
         + " "
         + paths([home, state])
         + ")",
@@ -151,10 +161,6 @@ def profile(name, cwd, state, readable=(), home=None):
         if readable
         else "",
         "(allow file-read-data file-write* " + paths([cwd]) + ")",
-        # Programs resolve their working directory by listing its parents.
-        "(allow file-read-data "
-        + " ".join("(literal " + quote(x) + ")" for x in cwd.parents)
-        + ")",
         # Rex, Docker, tmux and ssh-agent would run or authorize work outside.
         "(deny network-outbound (remote unix-socket))",
         '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
