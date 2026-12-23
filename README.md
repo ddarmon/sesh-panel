@@ -43,6 +43,39 @@ Set top-level `research = true` to allow web lookups by default. It is off if om
 
 Pi and Claude Code can each specify a trusted Markdown file using `context_file = "~/.config/example/preferences.md"` inside that provider's section. This appends instructions to that participant's system prompt on each managed turn, including resumed turns. Only the path enters the arguments. The provider receives the contents and may retain them or quote them in an answer. The reviewer can see those answers. Native Pi keeps its existing context. Temporary reviews skip these files. Missing or empty configured files fail that participant.
 
+## Shared prompt and sandboxed code
+
+```toml
+style_file = "~/.claude/output-styles/assistant.md"
+sandbox = true
+```
+
+`style_file` gives every managed participant the same system prompt. Front matter is removed. It replaces the default prompt of Pi, Claude Code and Codex. Antigravity has no such option, so the text precedes its first question and its own prompt remains. The reviewer does not receive it. Native Pi keeps the prompt you launched it with.
+
+`sandbox = true` lets managed participants run code. Each runs under its own macOS `sandbox-exec` profile, checked before every turn. If the check fails, that participant does not run. This option needs macOS.
+
+`sesh-panel ask 'question' --files DIR` copies a folder once, then gives each participant its own `files` copy. Everything in the folder is copied, including `.git` and any secrets in it.
+
+| Access | Under the sandbox |
+|---|---|
+| Own folder, including `files` and `.tmp` | Read and write |
+| Other participants' folders, panel state, the rest of the home folder, shared temporary folders | Blocked |
+| Own CLI's sign-in and session storage | Read and write |
+| Own CLI's settings, hooks and extensions | No changes |
+| Unix sockets (Rex, Docker, tmux, ssh-agent), services on this Mac, AppleScript, `launchctl`, `open` | Blocked |
+| Internet and other machines | Allowed. The CLIs need it |
+
+Limits
+
+- A participant can read its own CLI's credentials. Claude Code also needs the login keychain file.
+- Codex and Antigravity keep all sessions in one place, so each can reach its own earlier sessions. Pi and Claude Code reach only this panel's.
+- With web research off, participants are asked not to use the web. Code they run still has network access.
+- The CLIs' own sandboxes and approval prompts are off, because macOS does not nest sandboxes. Codex runs with `danger-full-access` and Antigravity with `--dangerously-skip-permissions`, both only inside the profile.
+- This guards against accidents and cross-reading. It is not built to contain hostile code. Apple marks `sandbox-exec` as deprecated.
+- A CLI update can need a new path. The participant then fails with a permission error. Add the path in `src/sesh_panel/sandbox.py`.
+
+Both settings are fixed when a panel is created. Existing panels keep their behavior.
+
 ## Start in Pi
 
 Link the extension from this checkout once, then start a new Pi session or use `/reload`.
@@ -115,7 +148,7 @@ A panel saves its rounds in `~/.local/share/sesh-panel/conversations/` and write
 
 - Review sends the current question and successful answers to the configured reviewer, including the native answer. The reviewer may also receive bounded excerpts from the previous two rounds it reviewed and topics marked known. Set `reviewer = ""` to turn review off. Pi, Claude and Codex offer temporary reviewer calls. A temporary call can still count against provider limits and retention policies.
 - CLI authentication is reused. The child environment omits API key variables. Native settings, credentials and overage options still apply. Check provider billing settings. Questions pass through process arguments and are visible to local process inspectors. State contains original text. Keep it private.
-- This is for discussion and research. Provider working directories are separate. They are not security boundaries. Native agents may have access to files, extensions, tools and network services. The tool restrictions differ across CLIs. Antigravity plan mode is advisory. Do not use this as a parallel coding sandbox.
+- Without `sandbox = true`, this is for discussion and research. Provider working directories are separate. They are not security boundaries. Native agents may have access to files, extensions, tools and network services. The tool restrictions differ across CLIs. Antigravity plan mode is advisory. Do not use this as a parallel coding sandbox.
 - Pi research needs a trusted `web_extension` registering `web_search` and `web_fetch`. Attachments and rich artifacts stay native. Panel output appears when a participant completes. The app does not stream partial reasoning or require waiting for all peers to read a finished answer.
 - There is no hosted account, automatic fallback to another model, or automatic retry of failed responses. A provider can perform its own retries. Recheck the original terminal before repeating a failed request. Long prompts and large comparisons can exceed OS argument limits.
 

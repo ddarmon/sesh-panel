@@ -371,7 +371,7 @@ export default function panel(pi: ExtensionAPI) {
         const scope = op === "on" || solo ? "Every subsequent text turn until /panel off" : "Last completed text turn";
         const destinations = solo ? "" : "Question and promoted excerpts to " + peers.join(", ") + ". ";
         const review = settings.reviewer ? "Question and answers to " + settings.reviewer + " for review." : "Reviewer off.";
-        if (!await ctx.ui.confirm(scope, destinations + (solo ? "" : research ? "Web research enabled. " : "Discussion only. ") + (level ? "Effort " + level + ". " : "") + review)) return;
+        if (!await ctx.ui.confirm(scope, destinations + (solo ? "" : (settings.sandbox ? "Peers can run code in private folders. " : "Discussion only. ") + (research ? "Web research enabled. " : "")) + (level ? "Effort " + level + ". " : "") + review)) return;
         if (op === "on" || solo) {
           if (solo) { enabled = false; observer = true; render(ctx); }
           else { effort = level; activate(ctx, peers, settings.reviewer); }

@@ -97,6 +97,9 @@ def run():
     ask.add_argument("--to", nargs="+", choices=core.PROVIDERS)
     ask.add_argument("--resume")
     ask.add_argument("--research", action=argparse.BooleanOptionalAction)
+    ask.add_argument(
+        "--files", metavar="DIR", help="Give each participant its own copy of a folder"
+    )
     sub.add_parser("list")
     resume = sub.add_parser(
         "resume", help="Open one participant in its native CLI through sesh"
@@ -148,7 +151,10 @@ def run():
     elif args.cmd == "settings":
         print(
             json.dumps(
-                {k: cfg.get(k) for k in ("members", "reviewer", "observer", "research")}
+                {
+                    k: cfg.get(k)
+                    for k in ("members", "reviewer", "observer", "research", "sandbox")
+                }
             )
         )
     elif args.cmd == "show":
@@ -170,7 +176,9 @@ def run():
     elif args.cmd == "attach":
         attach(core.valid(args.id), cfg)
     elif args.cmd == "ask":
-        key = args.resume or core.new(args.to or cfg["members"])
+        if args.resume and args.files:
+            raise ValueError("Choose --files when starting a panel")
+        key = args.resume or core.new(args.to or cfg["members"], files=args.files)
         row = core.submit(
             key,
             args.question,

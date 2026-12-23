@@ -9,6 +9,8 @@ import signal
 import subprocess
 import time
 
+from . import sandbox
+
 PROVIDERS = ("pi", "claude", "codex", "agy")
 
 
@@ -32,7 +34,9 @@ def environment():
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
-def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
+def arguments(
+    name, opts, sid=None, *, ephemeral=False, research=False, style=None, code=False
+):
     exe = os.path.expanduser(opts.get("executable", name))
     model = ["--model", opts["model"]] if opts.get("model") else []
     level = opts.get("effort", "medium")
@@ -55,6 +59,9 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
         if not flag:
             raise ValueError("context_file requires Pi or Claude Code")
         extra = [flag, str(file)]
+    if style and name in ("pi", "claude"):
+        flag = "--system-prompt" if name == "pi" else "--system-prompt-file"
+        extra = [flag, str(style), *extra]
     if name == "pi":
         args = [
             exe,
@@ -71,22 +78,22 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
         if opts.get("provider"):
             args.extend(["--provider", opts["provider"]])
         args.extend(["--thinking", level])
+        names = ["read", "bash", "edit", "write"] if code else []
         if research and opts.get("web_extension"):
-            args.extend(
-                [
-                    "-e",
-                    os.path.expanduser(opts["web_extension"]),
-                    "--tools",
-                    "web_search,web_fetch",
-                ]
-            )
+            args.extend(["-e", os.path.expanduser(opts["web_extension"])])
+            names += ["web_search", "web_fetch"]
+        if names:
+            args.extend(["--tools", ",".join(names)])
         else:
             args.append("--no-tools")
         return args + (
             ["--no-session"] if ephemeral else ["--session", sid] if sid else []
         )
     if name == "claude":
-        tools = "WebSearch,WebFetch" if research else ""
+        tools = ",".join(
+            (["Bash", "Read", "Edit", "Write", "Glob", "Grep"] if code else [])
+            + (["WebSearch", "WebFetch"] if research else [])
+        )
         args = [
             exe,
             "-p",
@@ -103,7 +110,7 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
             "--tools",
             tools,
         ]
-        if research:
+        if tools:
             args.extend(["--allowedTools", tools])
         if ephemeral:
             args.append("--no-session-persistence")
@@ -115,17 +122,24 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
             exe,
             "exec",
             "--ignore-user-config",
+            # Rules only decide approvals. They are unreadable inside the sandbox.
+            *(["--ignore-rules"] if code else []),
             "--skip-git-repo-check",
             "--sandbox",
-            "read-only",
+            # macOS cannot nest sandboxes. With code on, sesh-panel supplies it.
+            "danger-full-access" if code else "read-only",
             "--json",
             *model,
             "-c",
-            "features.shell_tool=false",
+            "features.shell_tool=" + ("true" if code else "false"),
             "-c",
             'web_search="live"' if research else 'web_search="disabled"',
         ]
         args.extend(["-c", "model_reasoning_effort=" + json.dumps(level)])
+        if code:
+            args.extend(["-c", 'approval_policy="never"'])
+        if style:
+            args.extend(["-c", "model_instructions_file=" + json.dumps(str(style))])
         if sid:
             return args + ["resume", sid]
         return args + ["--no-subagents"] + (["--ephemeral"] if ephemeral else [])
@@ -135,8 +149,11 @@ def arguments(name, opts, sid=None, *, ephemeral=False, research=False):
             *model,
             *effort,
             "--mode",
-            "plan",
-            "--sandbox",
+            *(
+                ["auto", "--dangerously-skip-permissions"]
+                if code
+                else ["plan", "--sandbox"]
+            ),
             "--output-format",
             "stream-json",
             *(["--conversation", sid] if sid else []),
@@ -201,11 +218,11 @@ class Reply:
             self.answer = result.get("response", "")
 
 
-def execute(argv, cwd, timeout):
+def execute(argv, cwd, timeout, extra=None):
     proc = subprocess.Popen(
         argv,
         cwd=cwd,
-        env=environment(),
+        env={**environment(), **(extra or {})},
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -220,6 +237,12 @@ def execute(argv, cwd, timeout):
             pass
         proc.communicate()
         raise
+    if extra:
+        # Leave no background process from a participant that can run code.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
     return proc.returncode, out.decode(errors="replace"), err.decode(errors="replace")
 
 
@@ -232,26 +255,75 @@ def prepare(opts, cwd):
             raise RuntimeError("before_turn failed")
 
 
-def call(name, opts, question, cwd, sid=None, *, ephemeral=False, research=False):
+CODE_PROMPT = (
+    "You are one of several agents answering independently. You may run code and "
+    "create or edit files in the current folder, which is private to you. "
+    "Everything else in the home folder is blocked by the operating system. "
+)
+
+
+def call(
+    name,
+    opts,
+    question,
+    cwd,
+    sid=None,
+    *,
+    ephemeral=False,
+    research=False,
+    style=None,
+    boxed=None,
+    files=False,
+):
+    """`boxed` is sesh-panel's state folder. It turns on code and the sandbox."""
     start = time.monotonic()
     reply = Reply()
     try:
         Path(cwd).mkdir(mode=0o700, parents=True, exist_ok=True)
         prepare(opts, cwd)
-        argv = arguments(name, opts, sid, ephemeral=ephemeral, research=research)
+        argv = arguments(
+            name,
+            opts,
+            sid,
+            ephemeral=ephemeral,
+            research=research,
+            style=style,
+            code=bool(boxed),
+        )
         # Never let a leading dash in pasted text become a CLI option.
-        prompt = "Discussion only. No code execution, file access or changes. "
+        prompt = (
+            CODE_PROMPT
+            + (
+                "The files under discussion are in ./files, your own copy. "
+                if files
+                else ""
+            )
+            if boxed
+            else "Discussion only. No code execution, file access or changes. "
+        )
         prompt += (
-            "Use web search or fetch when helpful, especially for unfamiliar or current claims. Cite sources. No other tools."
+            "Use web search or fetch when helpful, especially for unfamiliar or current claims. Cite sources."
+            + ("" if boxed else " No other tools.")
             if research
-            else "Use no tools."
+            else ("Do not use the web." if boxed else "Use no tools.")
         )
         question = (
             "Question: " if question.lstrip().startswith("-") else ""
         ) + question
-        code, out, err = execute(
-            argv + [question + "\n\n" + prompt], cwd, opts.get("timeout")
-        )
+        if style and name == "agy" and not sid:
+            # Antigravity has no system prompt option.
+            question = Path(style).read_text() + "\n\n---\n\n" + question
+        argv = argv + [question + "\n\n" + prompt]
+        extra = ()
+        if boxed:
+            readable = [style] if style else []
+            for field in ("context_file", "web_extension"):
+                if opts.get(field):
+                    readable.append(os.path.expanduser(opts[field]))
+            argv = sandbox.wrap(name, argv, cwd, boxed, readable)
+            temp = str(Path(cwd).resolve() / ".tmp")
+            extra = ({"TMPDIR": temp, "CLAUDE_CODE_TMPDIR": temp},)
+        code, out, err = execute(argv, cwd, opts.get("timeout"), *extra)
         for line in out.splitlines():
             try:
                 record = json.loads(line)

@@ -12,6 +12,7 @@ import time
 import tomllib
 import uuid
 
+from . import sandbox
 from .providers import call, EFFORTS, PROVIDERS
 
 
@@ -29,8 +30,10 @@ def config():
     cfg.setdefault("members", list(PROVIDERS))
     cfg.setdefault("reviewer", "")
     cfg.setdefault("research", False)
-    if not isinstance(cfg["research"], bool):
-        raise ValueError("research must be true or false")
+    cfg.setdefault("sandbox", False)
+    for field in ("research", "sandbox"):
+        if not isinstance(cfg[field], bool):
+            raise ValueError(field + " must be true or false")
     if (
         not cfg["members"]
         or set(cfg["members"]) - set(PROVIDERS)
@@ -96,12 +99,38 @@ def edit(key):
                 save(Path(mirror).expanduser() / (key + ".json"), manifest)
 
 
-def new(members, native=None, key=None):
+def style_text(cfg):
+    """The shared system prompt, without output-style front matter."""
+    if not cfg.get("style_file"):
+        return None
+    text = Path(cfg["style_file"]).expanduser().read_text()
+    text = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.S).strip()
+    if not text:
+        raise ValueError("Empty style_file")
+    return text + "\n"
+
+
+def new(members, native=None, key=None, files=None):
     if not members or set(members) - set(PROVIDERS):
         raise ValueError("Choose from " + ", ".join(PROVIDERS))
     key = valid(key or uuid.uuid4().hex)
     with lock(key, "state"):
         if not path(key).exists():
+            # Settled at creation, so an existing panel never changes prompts.
+            cfg = config()
+            style = style_text(cfg)
+            work = root() / "work" / key
+            if style or files:
+                work.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if style:
+                (work / "style.md").write_text(style)
+            if files:
+                source = Path(files).expanduser().resolve(strict=True)
+                if not cfg["sandbox"]:
+                    raise ValueError("--files needs sandbox = true")
+                if not source.is_dir() or root().resolve().is_relative_to(source):
+                    raise ValueError("--files needs a project folder")
+                sandbox.clone(source, work / "files")
             save(
                 path(key),
                 dict(
@@ -112,6 +141,9 @@ def new(members, native=None, key=None):
                     sessions={native: key} if native else {},
                     shared=[],
                     rounds=[],
+                    setup=dict(
+                        style=bool(style), sandbox=cfg["sandbox"], files=bool(files)
+                    ),
                 ),
             )
     return key
@@ -321,14 +353,26 @@ def submit(
         with lock(key, name):
             with edit(key) as state:
                 sid = state["sessions"].get(name)
+                setup = state.get("setup", {})
                 find(state, rid)["answers"][name] = {"status": "working"}
+            work = root() / "work" / key
+            options = {}
+            if setup.get("style"):
+                options["style"] = work / "style.md"
+            if setup.get("sandbox"):
+                options["boxed"] = root()
+            if setup.get("files"):
+                (work / name).mkdir(mode=0o700, parents=True, exist_ok=True)
+                sandbox.clone(work / "files", work / name / "files")
+                options["files"] = True
             reply = call(
                 name,
                 {**cfg.get(name, {}), **override},
                 prompt,
-                root() / "work" / key / name,
+                work / name,
                 sid=sid,
                 research=research,
+                **options,
             )
             with edit(key) as state:
                 if reply.sid and not sid:
