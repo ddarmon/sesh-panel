@@ -90,7 +90,7 @@ class Background(unittest.TestCase):
                 "codex", {}, "Q", core.root() / "codex", boxed=core.root(),
                 background=["/x/note.md"], anki=True,
             )  # fmt: skip
-        port = wrap.call_args.args[5]
+        (port,) = wrap.call_args.args[5]
         self.assertIn("/x/note.md", wrap.call_args.args[4])
         self.assertIn("/x/note.md", run.call_args.args[0][-1])
         self.assertIn(f"http://127.0.0.1:{port} ", run.call_args.args[0][-1])
@@ -181,7 +181,7 @@ class Background(unittest.TestCase):
             with anki.gate(self.url) as port, self.subTest(name):
 
                 def run(*command):
-                    argv = sandbox.wrap(name, list(command), cwd, state, [about], port)
+                    argv = sandbox.wrap(name, list(command), cwd, state, [about], [port])
                     return subprocess.run(
                         argv, cwd=cwd, capture_output=True, timeout=20
                     ).returncode

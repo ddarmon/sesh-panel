@@ -56,16 +56,20 @@ sandbox = true
 
 `sesh-panel ask 'question' --files DIR` copies a folder once, then gives each participant its own `files` copy. Everything in the folder is copied, including `.git` and any secrets in it.
 
-Two optional settings give sandboxed participants background about you.
+Four optional settings give sandboxed participants background about you.
 
 ```toml
-readable = ["~/notes/about-me.md", "~/.claude/skills/anki-search"]
+readable = ["~/notes", "~/.claude/skills/anki-search"]
+hidden = ["~/notes/session-archive"]
 anki = true
+sesh = true
 ```
 
-`readable` lists files and folders that every managed participant may read but not change. The prompt names them, and each participant decides whether to open them. A missing path stops new panels. `anki = true` lets participants search Anki through AnkiConnect while Anki is open. Each participant gets its own local port, open only during its turns, which passes on a short list of read actions and refuses the rest, so cards cannot be edited or deleted. The port stays the same between turns unless another program has taken it. Whatever a participant reads goes to its provider.
+`readable` lists files and folders that every managed participant may read but not change. The prompt names them, and each participant decides whether to open them. A missing path stops new panels. `hidden` lists paths inside them that stay blocked. Use it for any folder holding copies of agent sessions, where a participant could find another's answer to the same question and repeat it. `anki = true` lets participants search Anki through AnkiConnect while Anki is open. Each participant gets its own local port, open only during its turns, which passes on a short list of read actions and refuses the rest, so cards cannot be edited or deleted. The port stays the same between turns unless another program has taken it. Whatever a participant reads goes to its provider.
 
-The instructions about the folder, readable paths, web use and Anki follow a participant's first question. Later turns carry only the question, any shared excerpts, and a line about web use or the Anki port if either has changed. The turn after a failed one carries the full instructions again. Antigravity gets them in `AGENTS.md` on every turn instead, and its message holds only the question and any shared excerpts. In a panel created before that change, its first message still holds the old instructions, so say so in the question if you change web use there.
+`sesh = true` lets participants look up your past agent sessions through a similar port, which runs [sesh](https://github.com/ddarmon/sesh) outside the sandbox and passes on its `search`, `sessions` and `messages` commands only. It leaves out the current panel's sessions, forks of them, and any session that contains the panel's ID or one of its recorded session IDs. A session that repeats an answer without any of those IDs is not recognized. If sesh cannot work out what to leave out, the request fails.
+
+The instructions about the folder, readable paths, web use and Anki follow a participant's first question. Later turns carry only the question, any shared excerpts, and a line about web use or the Anki or session port if any has changed. The turn after a failed one carries the full instructions again. Antigravity gets them in `AGENTS.md` on every turn instead, and its message holds only the question and any shared excerpts. In a panel created before that change, its first message still holds the old instructions, so say so in the question if you change web use there.
 
 | Access | Under the sandbox |
 |---|---|
@@ -73,7 +77,9 @@ The instructions about the folder, readable paths, web use and Anki follow a par
 | Other participants' folders, panel state, the rest of the home folder, shared temporary folders, `/Library/WebServer` | Cannot list or read. A known path still reveals whether it exists, its size and date |
 | Applications, Homebrew, uv's Python installs, system files | Read only |
 | `readable` paths | Read only |
+| `hidden` paths | Cannot list or read |
 | Anki, with `anki = true` | Search only |
+| Past sessions, with `sesh = true` | Search and read, except this panel's |
 | Own CLI's sign-in and session storage | Read and write |
 | Own CLI's settings, hooks and extensions | No changes |
 | Unix sockets (Rex, Docker, tmux, ssh-agent), services on this Mac, AppleScript, `launchctl`, `open` | Blocked |

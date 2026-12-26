@@ -119,7 +119,7 @@ def slug(name, cwd):
     return None
 
 
-def profile(name, cwd, state, readable=(), home=None, port=None):
+def profile(name, cwd, state, readable=(), home=None, ports=(), hidden=()):
     """Later rules win between equally specific operations. `state` is sesh-panel's own folder."""
     home = Path(home or Path.home()).resolve()
     cwd, state = Path(cwd).resolve(), Path(state).resolve()
@@ -160,12 +160,19 @@ def profile(name, cwd, state, readable=(), home=None, port=None):
         "(allow file-read-data " + paths(Path(x).resolve() for x in readable) + ")"
         if readable
         else "",
+        # After readable, to take a folder back out of one that is.
+        "(deny file-read-data " + paths(Path(x).resolve() for x in hidden) + ")"
+        if hidden
+        else "",
         "(allow file-read-data file-write* " + paths([cwd]) + ")",
         # Rex, Docker, tmux and ssh-agent would run or authorize work outside.
         "(deny network-outbound (remote unix-socket))",
         '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
         '(deny network-outbound (remote ip "localhost:*"))',
-        f'(allow network-outbound (remote ip "localhost:{int(port)}"))' if port else "",
+        *(
+            f'(allow network-outbound (remote ip "localhost:{int(port)}"))'
+            for port in ports
+        ),
         "(deny appleevent-send)",
         "(deny job-creation)",
         '(deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") '
@@ -175,10 +182,10 @@ def profile(name, cwd, state, readable=(), home=None, port=None):
     return "\n".join(x for x in lines if x) + "\n"
 
 
-def wrap(name, argv, cwd, state, readable=(), port=None):
+def wrap(name, argv, cwd, state, readable=(), ports=(), hidden=()):
     """Write the profile, prove it works, then return the wrapped command.
 
-    `port` is the one local service the participant may reach.
+    `ports` are the only local services the participant may reach.
     """
     if sys.platform != "darwin" or not Path(SANDBOX_EXEC).exists():
         raise RuntimeError("sandbox = true needs macOS sandbox-exec")
@@ -186,7 +193,7 @@ def wrap(name, argv, cwd, state, readable=(), port=None):
     (cwd / ".tmp").mkdir(mode=0o700, exist_ok=True)
     # Both files sit beside the participant's folder, where it cannot write.
     file = cwd.parent / (cwd.name + ".sb")
-    file.write_text(profile(name, cwd, state, readable, port=port))
+    file.write_text(profile(name, cwd, state, readable, ports=ports, hidden=hidden))
     canary = cwd.parent / "canary"
     canary.write_text("outside\n")
     prefix = [SANDBOX_EXEC, "-f", str(file)]
