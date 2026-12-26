@@ -369,7 +369,9 @@ def submit(
             with edit(key) as state:
                 sid = state["sessions"].get(name)
                 setup = state.get("setup", {})
-                told = state.get("told", {}).get(name)
+                # Unknown until this turn succeeds: a failed prompt may or may not
+                # have reached the history, so the next turn sends everything.
+                told = state.get("told", {}).pop(name, None)
                 find(state, rid)["answers"][name] = {"status": "working"}
             work = root() / "work" / key
             options = {}

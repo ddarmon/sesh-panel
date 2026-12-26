@@ -65,7 +65,7 @@ anki = true
 
 `readable` lists files and folders that every managed participant may read but not change. The prompt names them, and each participant decides whether to open them. A missing path stops new panels. `anki = true` lets participants search Anki through AnkiConnect while Anki is open. Each participant gets its own local port, open only during its turns, which passes on a short list of read actions and refuses the rest, so cards cannot be edited or deleted. The port stays the same between turns unless another program has taken it. Whatever a participant reads goes to its provider.
 
-The instructions about the folder, readable paths, web use and Anki follow a participant's first question. Later turns carry only the question, any shared excerpts, and a line about web use or the Anki port if either has changed.
+The instructions about the folder, readable paths, web use and Anki follow a participant's first question. Later turns carry only the question, any shared excerpts, and a line about web use or the Anki port if either has changed. The turn after a failed one carries the full instructions again.
 
 | Access | Under the sandbox |
 |---|---|
@@ -164,6 +164,7 @@ A panel saves its rounds in `~/.local/share/sesh-panel/conversations/` and write
 - CLI authentication is reused. The child environment omits API key variables. Native settings, credentials and overage options still apply. Check provider billing settings. Questions pass through process arguments and are visible to local process inspectors. State contains original text. Keep it private.
 - Without `sandbox = true`, this is for discussion and research. Provider working directories are separate. They are not security boundaries. Native agents may have access to files, extensions, tools and network services. The tool restrictions differ across CLIs. Antigravity plan mode is advisory. Do not use this as a parallel coding sandbox.
 - Pi research needs a trusted `web_extension` registering `web_search` and `web_fetch`. Attachments and rich artifacts stay native. Panel output appears when a participant completes. The app does not stream partial reasoning or require waiting for all peers to read a finished answer.
+- A participant that compacts a very long history may lose the instructions sent with its first question, including the Anki address or a request not to use the web. The sandbox still applies.
 - There is no hosted account, automatic fallback to another model, or automatic retry of failed responses. A provider can perform its own retries. Recheck the original terminal before repeating a failed request. Long prompts and large comparisons can exceed OS argument limits.
 
 ## Development

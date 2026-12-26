@@ -138,13 +138,35 @@ class Background(unittest.TestCase):
         self.assertEqual(turn(research=True), "Q")
         with anki.gate(self.url, port) as taken:
             self.assertEqual(taken, port)
-            # A failed turn may not have delivered the move, so it is repeated.
-            self.assertIn("AnkiConnect has moved", turn((1, "", "broken"), research=True))
             moved = turn(research=True)
         port = core.load(key)["told"]["codex"]["port"]
         self.assertNotEqual(port, taken)
         self.assertEqual(moved, f"Q\n\nAnkiConnect has moved to http://127.0.0.1:{port}.")
         self.assertEqual(turn(research=True), "Q")
+        # A failed prompt may be in the history, so changing back is not "no change".
+        self.assertEqual(turn(), "Q\n\nDo not use the web.")
+        self.assertIn("Use web search", turn((1, "", "broken"), research=True))
+        after = turn()
+        self.assertIn("one of several agents", after)
+        self.assertIn("Do not use the web.", after)
+        port = core.load(key)["told"]["codex"]["port"]
+        self.assertIn(f"http://127.0.0.1:{port} ", after)
+        with anki.gate(self.url, port):
+            self.assertIn("has moved", turn((1, "", "broken")))
+        after = turn()
+        port = core.load(key)["told"]["codex"]["port"]
+        self.assertIn(f"http://127.0.0.1:{port} ", after)
+        self.assertEqual(turn(), "Q")
+        # Nor does a turn that dies before it can record anything.
+        with patch.object(core, "call", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                core.submit(key, "Q", ["codex"])
+        self.assertIn("one of several agents", turn())
+
+    def test_gate_leaves_a_port_open_on_all_interfaces(self):
+        with HTTPServer(("0.0.0.0", 0), Upstream) as other:
+            with anki.gate(self.url, other.server_address[1]) as port:
+                self.assertNotEqual(port, other.server_address[1])
 
     @unittest.skipUnless(sys.platform == "darwin", "Seatbelt is macOS only")
     def test_boundary(self):
