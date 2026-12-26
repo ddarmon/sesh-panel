@@ -62,10 +62,11 @@ class Setup(unittest.TestCase):
         style.write_text("Style.")
         done = '{"type":"result","result":{"conversation_id":"b","status":"SUCCESS","response":"OK"}}'
         with patch.object(providers, "execute", return_value=(0, done, "")) as run:
+            reply = providers.Reply()
             for sid in (None, "b"):
                 opts = {"context_file": str(context)}
                 reply = providers.call(
-                    "agy", opts, "Question", core.root(), sid, style=style
+                    "agy", opts, "Question", core.root(), sid, style=style, told=reply.told
                 )
                 self.assertEqual(reply.error, "")
         first, second = (c.args[0][-1] for c in run.call_args_list)
@@ -75,6 +76,30 @@ class Setup(unittest.TestCase):
         self.assertTrue(second.startswith("Question"))
         with self.assertRaises(ValueError):
             providers.arguments("codex", {"context_file": str(context)})
+
+    def test_agy_instructions_again_after_failure(self):
+        context, style = core.root().parent / "c.md", core.root().parent / "s.md"
+        context.write_text("Preferences.")
+        style.write_text("---\nname: s\n---\nStyle.")
+        self.configure(
+            f'style_file = "{style}"\n[agy]\ncontext_file = "{context}"\n'
+        )
+        done = '{"type":"result","result":{"conversation_id":"b","status":"SUCCESS","response":"OK"}}'
+        # Failed, but with a session ID, so the next turn resumes it.
+        results = [(1, done, "broken"), (0, done, ""), (0, done, "")]
+        key = core.new(["agy"])
+        with patch.object(providers, "execute", side_effect=results) as run:
+            statuses = []
+            for _ in results:
+                turn = core.submit(key, "Question", ["agy"])
+                statuses.append(turn["answers"]["agy"]["status"])
+        self.assertEqual(statuses, ["failed", "ready", "ready"])
+        argvs = [c.args[0] for c in run.call_args_list]
+        self.assertNotIn("--conversation", argvs[0])
+        self.assertIn("--conversation", argvs[1])
+        for argv in argvs[:2]:
+            self.assertRegex(argv[-1], r"\AStyle\.\s+---\s+Preferences\.\s+---\s+Question")
+        self.assertEqual(argvs[2][-1], "Question")
 
     def test_code_never_runs_unsandboxed(self):
         with (
