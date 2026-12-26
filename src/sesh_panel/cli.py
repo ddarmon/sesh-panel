@@ -160,7 +160,9 @@ def run():
                         "research",
                         "sandbox",
                         "readable",
+                        "hidden",
                         "anki",
+                        "sesh",
                     )
                 }
             )

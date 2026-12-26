@@ -32,16 +32,20 @@ def config():
     cfg.setdefault("research", False)
     cfg.setdefault("sandbox", False)
     cfg.setdefault("anki", False)
+    cfg.setdefault("sesh", False)
     cfg.setdefault("readable", [])
-    for field in ("research", "sandbox", "anki"):
+    cfg.setdefault("hidden", [])
+    for field in ("research", "sandbox", "anki", "sesh"):
         if not isinstance(cfg[field], bool):
             raise ValueError(field + " must be true or false")
-    if not isinstance(cfg["readable"], list) or not all(
-        isinstance(x, str) and x.strip() for x in cfg["readable"]
-    ):
-        raise ValueError("readable must be a list of paths")
-    if (cfg["readable"] or cfg["anki"]) and not cfg["sandbox"]:
-        raise ValueError("readable and anki need sandbox = true")
+    for field in ("readable", "hidden"):
+        if not isinstance(cfg[field], list) or not all(
+            isinstance(x, str) and x.strip() for x in cfg[field]
+        ):
+            raise ValueError(field + " must be a list of paths")
+    extras = ("readable", "hidden", "anki", "sesh")
+    if any(cfg[x] for x in extras) and not cfg["sandbox"]:
+        raise ValueError("readable, hidden, anki and sesh need sandbox = true")
     if (
         not cfg["members"]
         or set(cfg["members"]) - set(PROVIDERS)
@@ -127,9 +131,10 @@ def new(members, native=None, key=None, files=None):
             # Settled at creation, so an existing panel never changes prompts.
             cfg = config()
             style = style_text(cfg)
-            readable = [
-                str(Path(x).expanduser().resolve(strict=True)) for x in cfg["readable"]
-            ]
+            readable, hidden = (
+                [str(Path(x).expanduser().resolve(strict=True)) for x in cfg[field]]
+                for field in ("readable", "hidden")
+            )
             work = root() / "work" / key
             if style or files:
                 work.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -157,7 +162,9 @@ def new(members, native=None, key=None, files=None):
                         sandbox=cfg["sandbox"],
                         files=bool(files),
                         readable=readable,
+                        hidden=hidden,
                         anki=cfg["anki"],
+                        sesh=cfg["sesh"],
                     ),
                 ),
             )
@@ -381,8 +388,12 @@ def submit(
                 options["boxed"] = root()
             if setup.get("readable"):
                 options["background"] = setup["readable"]
+            if setup.get("hidden"):
+                options["hidden"] = setup["hidden"]
             if setup.get("anki"):
                 options["anki"] = True
+            if setup.get("sesh"):
+                options["sesh"] = lambda: [key, *load(key)["sessions"].values()]
             if setup.get("files"):
                 (work / name).mkdir(mode=0o700, parents=True, exist_ok=True)
                 sandbox.clone(work / "files", work / name / "files")
