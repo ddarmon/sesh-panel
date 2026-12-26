@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import threading
 
 from .gate import Handler as Base, serve
 
@@ -33,6 +34,10 @@ FIELDS = {
 }
 
 
+# sesh rewrites its index in place, so simultaneous lookups can read half of it.
+BUSY = threading.Lock()
+
+
 def run(*args):
     """One sesh command's JSON. Never the aggregate of other machines."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("SESH_")}
@@ -42,6 +47,9 @@ def run(*args):
     program = shutil.which("sesh", path=env["PATH"])
     if not program:
         raise ValueError("sesh is not installed")
+    # Without it sesh finds nothing and reports success, which would hide nothing.
+    if not shutil.which("rg", path=env["PATH"]):
+        raise ValueError("sesh needs ripgrep (rg)")
     try:
         done = subprocess.run(
             [program, *args], env=env, capture_output=True, text=True, timeout=60
@@ -62,7 +70,11 @@ def visible(ids):
     # Each managed participant works in a folder named for the panel, so its session
     # is recognizable before the panel has recorded its ID.
     hidden = {*ids, *(x["id"] for x in quoted)}
-    hidden |= {x["id"] for x in rows if ids[0] in (x.get("project_path") or "")}
+    for x in rows:
+        project = x.get("project_path") or ""
+        # sesh gives this folder when Antigravity has not recorded the real one yet.
+        if ids[0] in project or project.endswith("/antigravity-cli/brain"):
+            hidden.add(x["id"])
     while True:  # A copy of a hidden session holds the same answers.
         forks = {x["id"] for x in rows if x.get("forked_from") in hidden} - hidden
         if not forks:
@@ -78,8 +90,20 @@ def number(request, field, default, low, high):
     return value
 
 
+def pattern(query):
+    """sesh hands the query to ripgrep, where a leading dash would make it an option,
+    and `--pre` runs a program. The brackets match the same dash."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("search needs a query")
+    return "[-]" + query[1:] if query.startswith("-") else query
+
+
 class Handler(Base):
     def answer(self, request):
+        with BUSY:
+            return self.look_up(request)
+
+    def look_up(self, request):
         action = request.get("action")
         if not isinstance(action, str) or action not in FIELDS:
             raise ValueError("Read-only. Allowed actions: " + ", ".join(FIELDS))
@@ -115,9 +139,7 @@ class Handler(Base):
         else:
             query = []
             if action == "search":
-                query = ["--", request.get("query")]
-                if not isinstance(query[1], str) or not query[1].strip():
-                    raise ValueError("search needs a query")
+                query = ["--", pattern(request.get("query"))]
             # Limited after filtering, so hidden sessions do not use up the limit.
             rows = run(action, "--ungrouped", *options, *query)
             result = [x for x in rows if x["id"] in allowed][:limit]

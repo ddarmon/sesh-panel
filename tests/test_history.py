@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import unittest
@@ -13,7 +14,7 @@ from test_panel import fake
 
 # Records its arguments, then answers from rows.json as sesh would.
 FAKE = """#!{python}
-import json, re, sys
+import json, re, subprocess, sys
 from pathlib import Path
 here = Path(__file__).parent
 args = sys.argv[1:]
@@ -26,6 +27,8 @@ elif args[0] == "messages":
     print(json.dumps({{"messages": [args[-1]]}}))
 else:
     if args[0] == "search":
+        # As sesh does, with nothing to mark the query as text.
+        subprocess.run(["rg", args[-1], str(here / "rows.json")], capture_output=True)
         rows = [r for r in rows if re.search(args[-1], r["text"])]
     print(json.dumps(rows))
 """
@@ -53,6 +56,7 @@ class History(unittest.TestCase):
             row("panel", "answer"),
             row("unrecorded", "answer", "/state/work/panel/agy"),
             row("member", "answer"),
+            row("unplaced", "answer", "/h/.gemini/antigravity-cli/brain"),
             row("discussion", "answer in panel"),
             row("quotes-member", "answer from member"),
             row("fork", "answer", forked="panel"),
@@ -115,11 +119,37 @@ class History(unittest.TestCase):
             self.ask(port, action="search", query="--limit", project="--ungrouped")
         self.assertEqual(
             self.calls()[-1],
-            ["search", "--ungrouped", "--project=--ungrouped", "--", "--limit"],
+            ["search", "--ungrouped", "--project=--ungrouped", "--", "[-]-limit"],
         )
         self.assertLessEqual(
             {x[0] for x in self.calls()}, {"refresh", "search", "sessions"}
         )
+
+    def test_query_cannot_run_a_program(self):
+        marker = self.bin / "marker"
+        program = self.bin / "pre"
+        program.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        program.chmod(0o755)
+        query = f"--pre={program}"
+        subprocess.run(["rg", query, "x", str(self.bin / "rows.json")])
+        self.assertTrue(marker.exists(), "ripgrep no longer runs it: test is moot")
+        marker.unlink()
+        self.rows(row("past", f"text {query}"))
+        with self.gate() as port:
+            reply = self.ask(port, action="search", query=query)
+        self.assertEqual([x["id"] for x in reply["result"]], ["past"])
+        self.assertFalse(marker.exists())
+
+    def test_needs_ripgrep(self):
+        which = shutil.which
+        with (
+            patch.object(
+                history.shutil, "which",
+                side_effect=lambda x, **k: None if x == "rg" else which(x, **k),
+            ),
+            self.gate() as port,
+        ):  # fmt: skip
+            self.assertIn("ripgrep", self.ask(port, action="sessions")["error"])
 
     def test_failure_shows_nothing(self):
         """If the panel's own sessions cannot be worked out, no session is returned."""
