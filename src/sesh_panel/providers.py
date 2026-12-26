@@ -1,7 +1,7 @@
 """Independent native CLI turns. Never read the providers' token stores."""
 
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 import re
@@ -171,6 +171,7 @@ class Reply:
     error: str = ""
     complete: bool = False
     seconds: float = 0.0
+    told: dict = field(default_factory=dict)
 
     def accept(self, name, event):
         t = event.get("type") or event.get("event")
@@ -278,10 +279,13 @@ def call(
     files=False,
     background=(),
     anki=False,
+    told=None,
 ):
     """`boxed` is sesh-panel's state folder. It turns on code and the sandbox.
 
     `background` paths and `anki` are read-only additions to what the sandbox allows.
+    `told` is Reply.told from the resumed session's last good turn. Its history
+    already holds the standing instructions, so only changes to them are sent.
     """
     start = time.monotonic()
     reply = Reply()
@@ -315,12 +319,17 @@ def call(
                 + ", ".join(str(x) for x in background)
                 + ". "
             )
-        prompt += (
+        web = (
             "Use web search or fetch when helpful, especially for unfamiliar or current claims. Cite sources."
             + ("" if boxed else " No other tools.")
             if research
             else ("Do not use the web." if boxed else "Use no tools.")
         )
+        told = told if sid else None
+        if not told:
+            prompt += web
+        else:
+            prompt = web if told.get("research") != research else ""
         question = (
             "Question: " if question.lstrip().startswith("-") else ""
         ) + question
@@ -331,20 +340,28 @@ def call(
                     text = Path(file).expanduser().read_text()
                     question = text + "\n\n---\n\n" + question
         extra = ()
-        with ankiconnect.gate() if boxed and anki else nullcontext() as port:
-            if port:
+        gate = (
+            ankiconnect.gate(port=(told or {}).get("port"))
+            if boxed and anki
+            else nullcontext()
+        )
+        with gate as port:
+            reply.told = {"research": research, "port": port}
+            if port and not told:
                 prompt += (
-                    " The user's Anki cards are readable for this turn through "
+                    " The user's Anki cards are readable in this conversation through "
                     f"AnkiConnect at http://127.0.0.1:{port} (not the usual port). "
                     "Search them when what the user already knows matters. "
                     "Actions that change cards are refused."
                 )
-            argv = argv + [question + "\n\n" + prompt]
+            elif port and port != told.get("port"):
+                prompt += f" AnkiConnect has moved to http://127.0.0.1:{port}."
+            argv = argv + ["\n\n".join(x for x in (question, prompt.strip()) if x)]
             if boxed:
                 readable = [*([style] if style else []), *background]
-                for field in ("context_file", "web_extension"):
-                    if opts.get(field):
-                        readable.append(os.path.expanduser(opts[field]))
+                for key in ("context_file", "web_extension"):
+                    if opts.get(key):
+                        readable.append(os.path.expanduser(opts[key]))
                 argv = sandbox.wrap(name, argv, cwd, boxed, readable, port)
                 temp = str(Path(cwd).resolve() / ".tmp")
                 extra = ({"TMPDIR": temp, "CLAUDE_CODE_TMPDIR": temp},)

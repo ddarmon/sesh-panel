@@ -369,6 +369,7 @@ def submit(
             with edit(key) as state:
                 sid = state["sessions"].get(name)
                 setup = state.get("setup", {})
+                told = state.get("told", {}).get(name)
                 find(state, rid)["answers"][name] = {"status": "working"}
             work = root() / "work" / key
             options = {}
@@ -384,6 +385,8 @@ def submit(
                 (work / name).mkdir(mode=0o700, parents=True, exist_ok=True)
                 sandbox.clone(work / "files", work / name / "files")
                 options["files"] = True
+            if told:
+                options["told"] = told
             reply = call(
                 name,
                 {**cfg.get(name, {}), **override},
@@ -400,6 +403,8 @@ def submit(
                     except ValueError:
                         reply.error = "Invalid native session ID"
                         reply.answer = ""
+                if reply.told and not reply.error:
+                    state.setdefault("told", {})[name] = reply.told
                 find(state, rid)["answers"][name] = dict(
                     text=reply.answer,
                     error=reply.error,

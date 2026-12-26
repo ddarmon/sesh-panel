@@ -64,9 +64,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gate(upstream=UPSTREAM):
-    """Serve on a free loopback port for one turn and yield that port."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+def gate(upstream=UPSTREAM, port=None):
+    """Serve on loopback for one turn and yield the port: `port` if free, else another."""
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port or 0), Handler)
+    except OSError:
+        if not port:
+            raise
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     server.upstream = upstream
     threading.Thread(target=server.serve_forever, daemon=True).start()

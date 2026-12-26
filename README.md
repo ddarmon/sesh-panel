@@ -63,7 +63,9 @@ readable = ["~/notes/about-me.md", "~/.claude/skills/anki-search"]
 anki = true
 ```
 
-`readable` lists files and folders that every managed participant may read but not change. The prompt names them, and each participant decides whether to open them. A missing path stops new panels. `anki = true` lets participants search Anki through AnkiConnect while Anki is open. Each turn gets its own temporary local port, which passes on a short list of read actions and refuses the rest, so cards cannot be edited or deleted. Whatever a participant reads goes to its provider.
+`readable` lists files and folders that every managed participant may read but not change. The prompt names them, and each participant decides whether to open them. A missing path stops new panels. `anki = true` lets participants search Anki through AnkiConnect while Anki is open. Each participant gets its own local port, open only during its turns, which passes on a short list of read actions and refuses the rest, so cards cannot be edited or deleted. The port stays the same between turns unless another program has taken it. Whatever a participant reads goes to its provider.
+
+The instructions about the folder, readable paths, web use and Anki follow a participant's first question. Later turns carry only the question, any shared excerpts, and a line about web use or the Anki port if either has changed.
 
 | Access | Under the sandbox |
 |---|---|

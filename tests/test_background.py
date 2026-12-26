@@ -95,6 +95,57 @@ class Background(unittest.TestCase):
         self.assertIn("/x/note.md", run.call_args.args[0][-1])
         self.assertIn(f"http://127.0.0.1:{port} ", run.call_args.args[0][-1])
 
+    def test_gate_keeps_its_port(self):
+        with anki.gate(self.url) as port:
+            with anki.gate(self.url, port) as other:
+                self.assertNotEqual(other, port)
+                self.assertEqual(self.ask(other, '{"action":"deckNames"}')["result"], ["Deck"])
+        with anki.gate(self.url, port) as again:
+            self.assertEqual(again, port)
+            self.assertEqual(self.ask(again, '{"action":"deckNames"}')["result"], ["Deck"])
+        with anki.gate(self.url, port) as again:
+            self.assertEqual(again, port)
+
+    def test_later_turns_send_only_changes(self):
+        Path(os.environ["SESH_PANEL_CONFIG"]).write_text("sandbox = true\nanki = true\n")
+        key = core.new(["codex"])
+        good = [
+            {"type": "thread.started", "thread_id": "native"},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "A"}},
+            {"type": "turn.completed"},
+        ]
+        good = (0, "\n".join(map(json.dumps, good)), "")
+
+        def turn(result=good, **options):
+            with (
+                patch.object(sandbox, "wrap", side_effect=lambda n, argv, *a: argv),
+                patch.object(providers, "execute", return_value=result) as run,
+            ):
+                answer = core.submit(key, "Q", ["codex"], **options)["answers"]["codex"]
+            self.assertEqual(answer["status"], "failed" if result[0] else "ready", answer)
+            return run.call_args.args[0][-1]
+
+        # A failed first turn does not count as having been told.
+        self.assertIn("one of several agents", turn((1, "", "broken")))
+        first = turn()
+        self.assertIn("one of several agents", first)
+        port = core.load(key)["told"]["codex"]["port"]
+        self.assertIn(f"http://127.0.0.1:{port} ", first)
+        self.assertEqual(turn(), "Q")
+        web = turn(research=True)
+        self.assertTrue(web.startswith("Q\n\nUse web search"), web)
+        self.assertNotIn("Anki", web)
+        self.assertEqual(turn(research=True), "Q")
+        with anki.gate(self.url, port) as taken:
+            self.assertEqual(taken, port)
+            # A failed turn may not have delivered the move, so it is repeated.
+            self.assertIn("AnkiConnect has moved", turn((1, "", "broken"), research=True))
+            moved = turn(research=True)
+        port = core.load(key)["told"]["codex"]["port"]
+        self.assertNotEqual(port, taken)
+        self.assertEqual(moved, f"Q\n\nAnkiConnect has moved to http://127.0.0.1:{port}.")
+        self.assertEqual(turn(research=True), "Q")
+
     @unittest.skipUnless(sys.platform == "darwin", "Seatbelt is macOS only")
     def test_boundary(self):
         state = core.root().resolve()
