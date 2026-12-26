@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import socket
 import threading
 import urllib.request
 
@@ -64,9 +65,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gate(upstream=UPSTREAM):
-    """Serve on a free loopback port for one turn and yield that port."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+def gate(upstream=UPSTREAM, port=None):
+    """Serve on loopback for one turn and yield the port: `port` if free, else another."""
+    if port:
+        # Address reuse lets a bind succeed beside a listener on all interfaces.
+        with socket.socket() as probe:
+            probe.settimeout(1)
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                port = None
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port or 0), Handler)
+    except OSError:
+        if not port:
+            raise
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     server.upstream = upstream
     threading.Thread(target=server.serve_forever, daemon=True).start()
