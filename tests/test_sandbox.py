@@ -56,24 +56,42 @@ class Setup(unittest.TestCase):
         codex = providers.arguments("codex", {}, style=s, code=True)
         self.assertIn('model_instructions_file="/s.md"', codex)
 
-    def test_agy_instructions_only_once(self):
+    def test_agy_instructions_stay_out_of_the_question(self):
         context, style = core.root().parent / "c.md", core.root().parent / "s.md"
         context.write_text("Preferences.")
         style.write_text("Style.")
+        work, outside = core.root() / "agy", core.root().parent / "outside"
+        work.mkdir(parents=True)
+        outside.write_text("untouched")
+        rules = work / "AGENTS.md"
+        # A participant can write in its folder, so a planted link is replaced.
+        rules.symlink_to(outside)
         done = '{"type":"result","result":{"conversation_id":"b","status":"SUCCESS","response":"OK"}}'
+        opts = {"context_file": str(context)}
         with patch.object(providers, "execute", return_value=(0, done, "")) as run:
             reply = providers.Reply()
             for sid in (None, "b"):
-                opts = {"context_file": str(context)}
                 reply = providers.call(
-                    "agy", opts, "Question", core.root(), sid, style=style, told=reply.told
+                    "agy", opts, "Question", work, sid, style=style, told=reply.told
                 )
                 self.assertEqual(reply.error, "")
-        first, second = (c.args[0][-1] for c in run.call_args_list)
-        self.assertTrue(
-            first.startswith("Style.\n\n---\n\nPreferences.\n\n---\n\nQuestion")
-        )
-        self.assertTrue(second.startswith("Question"))
+                self.assertFalse(rules.is_symlink())
+                text = rules.read_text()
+                self.assertTrue(
+                    text.startswith(f"Style.\n\n---\n\n{context.read_text()}\n\n---\n\n")
+                )
+                # Repeated in full on resumed turns, because the file is replaced.
+                self.assertIn("Discussion only.", text)
+                self.assertIn("Use no tools.", text)
+                context.write_text("Edited.")
+            for item in run.call_args_list:
+                self.assertEqual(item.args[0][-1], "Question")
+            context.write_text("x" * providers.RULES_LIMIT)
+            reply = providers.call("agy", opts, "Question", work, style=style)
+            self.assertIn("at most 24000", reply.error)
+            self.assertEqual(run.call_count, 2)
+        self.assertEqual(outside.read_text(), "untouched")
+        self.assertEqual([p.name for p in work.iterdir()], ["AGENTS.md"])
         with self.assertRaises(ValueError):
             providers.arguments("codex", {"context_file": str(context)})
 
@@ -97,9 +115,13 @@ class Setup(unittest.TestCase):
         argvs = [c.args[0] for c in run.call_args_list]
         self.assertNotIn("--conversation", argvs[0])
         self.assertIn("--conversation", argvs[1])
-        for argv in argvs[:2]:
-            self.assertRegex(argv[-1], r"\AStyle\.\s+---\s+Preferences\.\s+---\s+Question")
-        self.assertEqual(argvs[2][-1], "Question")
+        for argv in argvs:
+            self.assertEqual(argv[-1], "Question")
+        rules = Path(run.call_args.args[1]) / "AGENTS.md"
+        self.assertRegex(
+            rules.read_text(),
+            r"\AStyle\.\n\n---\n\nPreferences\.\n\n---\n\nDiscussion only",
+        )
 
     def test_code_never_runs_unsandboxed(self):
         with (

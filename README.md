@@ -41,7 +41,7 @@ prepare a local service. Its failure affects only that participant.
 
 Set top-level `research = true` to allow web lookups by default. It is off if omitted. The terminal toggles this with `/research`, and `ask` accepts `--research` or `--no-research`. Search services can receive queries derived from your questions. Research availability depends on the CLI and its permissions. Review calls request no tools.
 
-Pi, Claude Code and Antigravity can each specify a trusted Markdown file using `context_file = "~/.config/example/preferences.md"` inside that provider's section. This appends instructions to that participant's system prompt on each managed turn, including resumed turns. For Antigravity, which has no system prompt option, the contents precede its first question instead, and the question after any failed turn, and appear in its process arguments. For the others only the path enters the arguments. The provider receives the contents and may retain them or quote them in an answer. The reviewer can see those answers. Native Pi keeps its existing context. Temporary reviews skip these files. Missing or empty configured files fail that participant.
+Pi, Claude Code and Antigravity can each specify a trusted Markdown file using `context_file = "~/.config/example/preferences.md"` inside that provider's section. This appends instructions to that participant's system prompt on each managed turn, including resumed turns. Antigravity has no system prompt option, so sesh-panel writes the contents to `AGENTS.md` in its working folder before each turn, followed by its own instructions about tools and files, and Antigravity loads that file itself. That name is reserved there: anything Antigravity saves as `AGENTS.md` at the top of its folder is replaced on the next turn. The contents never enter the process arguments. The provider receives the contents and may retain them or quote them in an answer. The reviewer can see those answers. Native Pi keeps its existing context. Temporary reviews skip these files. Missing or empty configured files fail that participant.
 
 ## Shared prompt and sandboxed code
 
@@ -50,7 +50,7 @@ style_file = "~/.claude/output-styles/assistant.md"
 sandbox = true
 ```
 
-`style_file` gives every managed participant the same system prompt. Front matter is removed. It replaces the default prompt of Pi, Claude Code and Codex. Antigravity has no such option, so the text precedes its first question, and the question after any failed turn, and its own prompt remains. The reviewer does not receive it. Native Pi keeps the prompt you launched it with.
+`style_file` gives every managed participant the same system prompt. Front matter is removed. It replaces the default prompt of Pi, Claude Code and Codex. Antigravity has no such option, so the text goes at the top of the same `AGENTS.md` and its own prompt remains. Antigravity cuts that file off at 24,000 bytes, so the turn fails if the style, context file and instructions together are longer. The reviewer does not receive it. Native Pi keeps the prompt you launched it with.
 
 `sandbox = true` lets managed participants run code. Each runs under its own macOS `sandbox-exec` profile, checked before every turn. If the check fails, that participant does not run. This option needs macOS.
 
@@ -65,7 +65,7 @@ anki = true
 
 `readable` lists files and folders that every managed participant may read but not change. The prompt names them, and each participant decides whether to open them. A missing path stops new panels. `anki = true` lets participants search Anki through AnkiConnect while Anki is open. Each participant gets its own local port, open only during its turns, which passes on a short list of read actions and refuses the rest, so cards cannot be edited or deleted. The port stays the same between turns unless another program has taken it. Whatever a participant reads goes to its provider.
 
-The instructions about the folder, readable paths, web use and Anki follow a participant's first question. Later turns carry only the question, any shared excerpts, and a line about web use or the Anki port if either has changed. The turn after a failed one carries the full instructions again.
+The instructions about the folder, readable paths, web use and Anki follow a participant's first question. Later turns carry only the question, any shared excerpts, and a line about web use or the Anki port if either has changed. The turn after a failed one carries the full instructions again. Antigravity gets them in `AGENTS.md` on every turn instead, and its message holds only the question and any shared excerpts. In a panel created before that change, its first message still holds the old instructions, so say so in the question if you change web use there.
 
 | Access | Under the sandbox |
 |---|---|
@@ -164,7 +164,7 @@ A panel saves its rounds in `~/.local/share/sesh-panel/conversations/` and write
 - CLI authentication is reused. The child environment omits API key variables. Native settings, credentials and overage options still apply. Check provider billing settings. Questions pass through process arguments and are visible to local process inspectors. State contains original text. Keep it private.
 - Without `sandbox = true`, this is for discussion and research. Provider working directories are separate. They are not security boundaries. Native agents may have access to files, extensions, tools and network services. The tool restrictions differ across CLIs. Antigravity plan mode is advisory. Do not use this as a parallel coding sandbox.
 - Pi research needs a trusted `web_extension` registering `web_search` and `web_fetch`. Attachments and rich artifacts stay native. Panel output appears when a participant completes. The app does not stream partial reasoning or require waiting for all peers to read a finished answer.
-- A participant that compacts a very long history may lose the instructions sent with its first question, including the Anki address or a request not to use the web. The sandbox still applies.
+- A participant other than Antigravity that compacts a very long history may lose the instructions sent with its first question, including the Anki address or a request not to use the web. The sandbox still applies.
 - There is no hosted account, automatic fallback to another model, or automatic retry of failed responses. A provider can perform its own retries. Recheck the original terminal before repeating a failed request. Long prompts and large comparisons can exceed OS argument limits.
 
 ## Development

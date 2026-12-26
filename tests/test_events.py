@@ -1,5 +1,6 @@
 import json
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -9,8 +10,11 @@ from sesh_panel.providers import call
 class NativeCompletion(unittest.TestCase):
     def parse(self, provider, events, code=0, **kwargs):
         out = "\n".join(json.dumps(e) for e in events)
-        with patch("sesh_panel.providers.execute", return_value=(code, out, "")):
-            return call(provider, {}, "test", ".", **kwargs)
+        with (
+            tempfile.TemporaryDirectory() as cwd,
+            patch("sesh_panel.providers.execute", return_value=(code, out, "")),
+        ):
+            return call(provider, {}, "test", cwd, **kwargs)
 
     def test_claude(self):
         for error in (False, True):

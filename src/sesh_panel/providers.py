@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 import signal
 import subprocess
+import tempfile
 import time
 
 from . import anki as ankiconnect, sandbox
@@ -59,7 +60,7 @@ def arguments(
         }.get(name)
         if flag:
             extra = [flag, str(file)]
-        elif name != "agy":  # call() puts it before Antigravity's question.
+        elif name != "agy":  # call() writes it to Antigravity's AGENTS.md.
             raise ValueError("context_file requires Pi, Claude Code or Antigravity")
     if style and name in ("pi", "claude"):
         flag = "--system-prompt" if name == "pi" else "--system-prompt-file"
@@ -258,6 +259,34 @@ def prepare(opts, cwd):
             raise RuntimeError("before_turn failed")
 
 
+# Antigravity silently cuts a rules file off beyond this many bytes.
+RULES_LIMIT = 24_000
+
+
+def write_rules(cwd, files, instructions):
+    """Give Antigravity its standing instructions, for which it has no option.
+
+    It loads AGENTS.md from its working directory on every turn, so the text
+    stays out of the question and the conversation's title.
+    """
+    parts = [Path(file).expanduser().read_text().strip() for file in files if file]
+    data = ("\n\n---\n\n".join([*parts, instructions.strip()]) + "\n").encode()
+    if len(data) > RULES_LIMIT:
+        raise ValueError(
+            f"style_file, context_file and instructions total {len(data)} bytes. "
+            f"Antigravity reads at most {RULES_LIMIT}"
+        )
+    # The participant can write here. Replace the name, never follow a link.
+    fd, temp = tempfile.mkstemp(dir=cwd, prefix=".rules-")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+        os.replace(temp, Path(cwd) / "AGENTS.md")
+    except BaseException:
+        os.unlink(temp)
+        raise
+
+
 CODE_PROMPT = (
     "You are one of several agents answering independently. You may run code and "
     "create or edit files in the current folder, which is private to you. "
@@ -286,6 +315,7 @@ def call(
     `background` paths and `anki` are read-only additions to what the sandbox allows.
     `told` is Reply.told from the resumed session's last good turn. Its history
     already holds the standing instructions, so only changes to them are sent.
+    Antigravity instead rereads all of them from its working directory every turn.
     """
     start = time.monotonic()
     reply = Reply()
@@ -326,6 +356,9 @@ def call(
             else ("Do not use the web." if boxed else "Use no tools.")
         )
         told = told if sid else None
+        last_port = (told or {}).get("port")
+        if name == "agy":
+            told = None
         if not told:
             prompt += web
         else:
@@ -333,15 +366,9 @@ def call(
         question = (
             "Question: " if question.lstrip().startswith("-") else ""
         ) + question
-        if name == "agy" and not told:
-            # Antigravity has no system prompt option.
-            for file in (opts.get("context_file"), style):
-                if file:
-                    text = Path(file).expanduser().read_text()
-                    question = text + "\n\n---\n\n" + question
         extra = ()
         gate = (
-            ankiconnect.gate(port=(told or {}).get("port"))
+            ankiconnect.gate(port=last_port)
             if boxed and anki
             else nullcontext()
         )
@@ -356,6 +383,9 @@ def call(
                 )
             elif port and port != told.get("port"):
                 prompt += f" AnkiConnect has moved to http://127.0.0.1:{port}."
+            if name == "agy":
+                write_rules(cwd, [style, opts.get("context_file")], prompt)
+                prompt = ""
             argv = argv + ["\n\n".join(x for x in (question, prompt.strip()) if x)]
             if boxed:
                 readable = [*([style] if style else []), *background]
