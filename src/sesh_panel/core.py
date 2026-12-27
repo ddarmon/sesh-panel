@@ -288,17 +288,21 @@ def alive(pid):
 
 def synthesize(key, rid):
     """Mark the turn as running, as submit does: sesh deletes a panel without one."""
-    with edit(key) as state:
-        row = find(state, rid)
-        # One mark cannot stand for two jobs: the first to end would remove it.
-        if row.get("running") and alive(row["running"]):
-            raise ValueError("Wait for this turn to finish")
-        row["running"] = os.getpid()
+    marked = False
     try:
+        # Inside the try: edit can save the mark and then fail, as on a config error.
+        with edit(key) as state:
+            row = find(state, rid)
+            # One mark cannot stand for two jobs: the first to end would remove it.
+            if row.get("running") and alive(row["running"]):
+                raise ValueError("Wait for this turn and its review to finish")
+            row["running"] = os.getpid()
+            marked = True
         review(key, rid, "synthesis")
     finally:
-        with edit(key) as state:
-            find(state, rid).pop("running", None)
+        if marked:
+            with edit(key) as state:
+                find(state, rid).pop("running", None)
 
 
 def submit(
@@ -337,7 +341,7 @@ def submit(
             None,
         )
         if previous:
-            if previous.get("running"):
+            if previous.get("running") and alive(previous["running"]):
                 raise ValueError("This turn is already running")
             targets = [
                 p
