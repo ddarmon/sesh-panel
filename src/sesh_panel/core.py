@@ -275,6 +275,32 @@ def review(key, rid, mode="comparison", observer=False):
         review(key, rid, "note")
 
 
+def alive(pid):
+    """Whether a turn's `running` process exists. A crash leaves the mark behind."""
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def synthesize(key, rid):
+    """Mark the turn as running, as submit does: sesh deletes a panel without one."""
+    with edit(key) as state:
+        row = find(state, rid)
+        # One mark cannot stand for two jobs: the first to end would remove it.
+        if row.get("running") and alive(row["running"]):
+            raise ValueError("Wait for this turn to finish")
+        row["running"] = os.getpid()
+    try:
+        review(key, rid, "synthesis")
+    finally:
+        with edit(key) as state:
+            find(state, rid).pop("running", None)
+
+
 def submit(
     key,
     question,

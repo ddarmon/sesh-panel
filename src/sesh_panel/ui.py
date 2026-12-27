@@ -249,7 +249,7 @@ class Panel(App):
             self.mode = "blind"
         elif cmd == "/synthesize":
             self.mode = "synthesis"
-            self.background(core.review, self.key, self.turn["id"], "synthesis")
+            self.background(core.synthesize, self.key, self.turn["id"])
         elif cmd in ("/rate", "/dismiss"):
             with core.edit(self.key) as state:
                 row = core.find(state, self.turn["id"])

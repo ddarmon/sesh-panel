@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -103,6 +104,47 @@ class Cases(unittest.TestCase):
             with patch.object(core, "config", return_value={"reviewer": "claude"}):
                 core.review(key, core.load(key)["rounds"][-1]["id"], "note")
                 self.assertNotIn("Earlier example", calls.call_args_list[-1].args[2])
+
+    def test_synthesis_is_marked_as_running(self):
+        def turn():
+            return core.load(key)["rounds"][0]
+
+        async def from_the_ui():
+            app = Panel(key)
+            async with app.run_test() as pilot:
+                app.command("/synthesize")
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+                return app.notice
+
+        def during(*args, **kwargs):
+            seen.append(turn().get("running"))
+            with self.assertRaisesRegex(ValueError, "Wait for this turn"):
+                core.synthesize(key, turn()["id"])
+            return fake(*args, **kwargs)
+
+        seen = []
+        key = core.new(["pi", "codex"])
+        with patch.object(core, "call", side_effect=fake):
+            core.submit(key, "Question", ["pi", "codex"])
+        with patch.object(core, "call", side_effect=during):
+            self.assertEqual(asyncio.run(from_the_ui()), "")
+        self.assertEqual(seen, [os.getpid()])
+        self.assertEqual(turn()["synthesis"], "Answer from pi")
+        self.assertNotIn("running", turn())
+
+        with patch.object(core, "call", side_effect=OSError("no reviewer")):
+            self.assertEqual(asyncio.run(from_the_ui()), "no reviewer")
+        self.assertNotIn("running", turn())
+
+        # A crash left the mark. A process that has ended does not block a retry.
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        with core.edit(key) as state:
+            state["rounds"][0]["running"] = ended.pid
+        with patch.object(core, "call", side_effect=fake):
+            core.synthesize(key, turn()["id"])
+        self.assertNotIn("running", turn())
 
     def test_mixed_results(self):
         key = core.new(["pi", "agy"])
