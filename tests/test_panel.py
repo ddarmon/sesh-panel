@@ -2,7 +2,9 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -103,6 +105,88 @@ class Cases(unittest.TestCase):
             with patch.object(core, "config", return_value={"reviewer": "claude"}):
                 core.review(key, core.load(key)["rounds"][-1]["id"], "note")
                 self.assertNotIn("Earlier example", calls.call_args_list[-1].args[2])
+
+    def test_synthesis_is_marked_as_running(self):
+        def turns():
+            return core.load(key)["rounds"]
+
+        async def from_the_ui():
+            app = Panel(key)
+            async with app.run_test() as pilot:
+                app.command("/prev")  # The marked turn is the one on screen.
+                app.command("/synthesize")
+                while not (reached.is_set() or app.notice):
+                    await pilot.pause(0.01)
+                app.update_page(True)
+                hint = str(app.query_one("#hint").render())
+                release.set()
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+                return app.notice, hint
+
+        def during(*args, **kwargs):
+            seen.append([t.get("running") for t in turns()])
+            with self.assertRaisesRegex(ValueError, "Wait for this turn"):
+                core.synthesize(key, turns()[0]["id"])
+            seen.append([t.get("running") for t in turns()])
+            reached.set()
+            release.wait(5)
+            return fake(*args, **kwargs)
+
+        seen, reached, release = [], threading.Event(), threading.Event()
+        key = core.new(["pi", "codex"])
+        with patch.object(core, "call", side_effect=fake):
+            core.submit(key, "Question", ["pi", "codex"])
+            core.submit(key, "Later question", ["pi", "codex"])
+        with patch.object(core, "call", side_effect=during):
+            notice, hint = asyncio.run(from_the_ui())
+        self.assertEqual(notice, "")
+        self.assertIn("processing", hint)
+        self.assertEqual(seen, [[os.getpid(), None]] * 2)
+        self.assertEqual(turns()[0]["synthesis"], "Answer from pi")
+        self.assertFalse(any("running" in t for t in turns()))
+
+        reached.clear()
+        with patch.object(core, "call", side_effect=OSError("no reviewer")):
+            self.assertEqual(asyncio.run(from_the_ui())[0], "no reviewer")
+        self.assertFalse(any("running" in t for t in turns()))
+
+    def test_synthesis_mark_is_not_left_by_a_config_error(self):
+        key = core.new(["pi", "codex"])
+        config = Path(os.environ["SESH_PANEL_CONFIG"])
+        good = config.read_text()
+        with patch.object(core, "call", side_effect=fake):
+            rid = core.submit(key, "Question", ["pi", "codex"])["id"]
+            config.write_text("reviewer = ")
+            with self.assertRaises(ValueError):
+                core.synthesize(key, rid)
+            config.write_text(good)
+            self.assertNotIn("running", core.load(key)["rounds"][0])
+            core.synthesize(key, rid)
+
+    def test_mark_left_by_a_crash(self):
+        def mark(pid):
+            with core.edit("abc") as state:
+                state["rounds"][0]["running"] = pid
+
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        msg = dict(
+            provider="pi", session="abc", question="Q", answer="A", source_id="entry"
+        )
+        with patch.object(core, "call", side_effect=fake):
+            rid = native(dict(msg, peers=["claude"]), core.config())["turn"]["id"]
+            mark(ended.pid)
+            core.synthesize("abc", rid)
+            mark(ended.pid)
+            row = native(dict(msg, peers=["codex"]), core.config())["turn"]
+            self.assertEqual(row["answers"]["codex"]["status"], "ready")
+            self.assertNotIn("running", row)
+            mark(1)  # Alive, though owned by another user.
+            with self.assertRaisesRegex(ValueError, "Wait for this turn"):
+                core.synthesize("abc", rid)
+            with self.assertRaisesRegex(ValueError, "already running"):
+                native(dict(msg, peers=["agy"]), core.config())
 
     def test_mixed_results(self):
         key = core.new(["pi", "agy"])
